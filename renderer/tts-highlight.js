@@ -112,8 +112,8 @@
     if (!state.playing || state.paused) return;
     var time = currentTime();
     if (time >= state.duration) {
-      stopPlayback(true);
-      setStatus('Finished');
+      // The chunk queue advances on audio end. A short sentence can finish
+      // before the next sentence is synthesized, so do not treat that gap as the end.
       return;
     }
     var slot = indexForTime(time);
