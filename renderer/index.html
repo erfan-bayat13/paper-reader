@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paper Reader</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="library-sidebar.css" />
+    <link rel="stylesheet" href="pdf-viewer.css" />
+    <link rel="stylesheet" href="notes-panel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="titlebar" id="titlebar">
+        <div class="traffic-lights" role="group" aria-label="Window">
+          <button type="button" class="traffic-light close" id="window-close" aria-label="Close"></button>
+          <button type="button" class="traffic-light minimize" id="window-minimize" aria-label="Minimize"></button>
+          <button type="button" class="traffic-light maximize" id="window-maximize" aria-label="Zoom"></button>
+        </div>
+        <h1 class="titlebar-title">Paper Reader</h1>
+      </header>
+
+      <main class="workspace" id="workspace">
+        <aside id="library-sidebar" class="region region-library" aria-label="Library"></aside>
+        <section id="pdf-viewer" class="region region-pdf" aria-label="PDF viewer"></section>
+        <aside id="notes-panel" class="region region-notes" aria-label="Notes"></aside>
+      </main>
+    </div>
+
+    <script src="chrome.js"></script>
+    <script src="library-sidebar.js"></script>
+    <script src="pdf-viewer.js"></script>
+    <script src="notes-panel.js"></script>
+  </body>
+</html>

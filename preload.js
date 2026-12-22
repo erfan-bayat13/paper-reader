@@ -1,0 +1,21 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('paperReader', {
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    onMaximizeChange: (callback) => {
+      const listener = (_event, maximized) => {
+        callback(Boolean(maximized));
+      };
+      ipcRenderer.on('window:maximize-change', listener);
+      return () => {
+        ipcRenderer.removeListener('window:maximize-change', listener);
+      };
+    },
+  },
+});
