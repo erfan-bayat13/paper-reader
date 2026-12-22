@@ -5,13 +5,10 @@
   var history = [];
   var status = {
     provider: 'openai',
-    openaiConfigured: false,
-    customConfigured: false,
-    customUrl: '',
-    model: 'gpt-4o-mini',
-    ollamaUrl: 'http://127.0.0.1:11434',
-    ollamaModel: 'llama3.2',
+    providers: {},
+    active: { configured: false },
   };
+  var catalog = [];
 
   function api() {
     return global.paperReader || {};
@@ -19,6 +16,13 @@
 
   function host() {
     return global.document.getElementById(HOST_ID);
+  }
+
+  function providerName(id) {
+    for (var i = 0; i < catalog.length; i++) {
+      if (catalog[i].id === id) return catalog[i].name;
+    }
+    return id === 'ollama' ? 'Local' : id;
   }
 
   function setNote(text, isError) {
@@ -34,13 +38,13 @@
     list.textContent = '';
     if (!history.length) {
       var empty = list.ownerDocument.createElement('p');
-      empty.className = 'reader-chat-line is-empty';
-      empty.textContent = 'Questions and answers appear here.';
+      empty.className = 'reader-chat-empty';
+      empty.textContent = 'Ask a question about this paper.';
       list.appendChild(empty);
     }
     history.forEach(function (item) {
-      var row = list.ownerDocument.createElement('p');
-      row.className = 'reader-chat-line is-' + item.role;
+      var row = list.ownerDocument.createElement('div');
+      row.className = 'reader-chat-bubble is-' + item.role;
       row.textContent = item.content;
       list.appendChild(row);
     });
@@ -50,57 +54,10 @@
   function render() {
     var root = host();
     if (!root) return;
-    root.querySelectorAll('[data-chat-provider]').forEach(function (button) {
-      button.setAttribute('aria-pressed', button.getAttribute('data-chat-provider') === status.provider ? 'true' : 'false');
-    });
-    var key = root.querySelector('[data-chat-key]');
-    var url = root.querySelector('[data-chat-url]');
-    var model = root.querySelector('[data-chat-model]');
-    if (key) key.hidden = status.provider === 'ollama';
-    if (url) {
-      url.hidden = status.provider === 'openai';
-      url.placeholder = status.provider === 'ollama' ? 'Local model URL' : 'Chat API URL';
-      url.value = status.provider === 'ollama' ? status.ollamaUrl : status.customUrl;
+    var meta = root.querySelector('[data-chat-provider-label]');
+    if (meta) {
+      meta.textContent = providerName(status.provider);
     }
-    if (model) {
-      model.hidden = true;
-      model.value = status.provider === 'ollama' ? status.ollamaModel : status.model;
-    }
-    if (key) {
-      key.placeholder =
-        status.provider === 'openai' && status.openaiConfigured
-          ? 'Key saved locally'
-          : status.provider === 'custom' && status.customConfigured
-            ? 'Key saved locally'
-            : 'API key';
-    }
-  }
-
-  function saveSettings() {
-    var root = host();
-    var providers = api().providers;
-    if (!root || !providers) return Promise.resolve(status);
-    var key = (root.querySelector('[data-chat-key]') || {}).value || '';
-    var url = (root.querySelector('[data-chat-url]') || {}).value || '';
-    var model = (root.querySelector('[data-chat-model]') || {}).value || '';
-    var payload = { chat: { provider: status.provider } };
-    if (status.provider === 'openai') {
-      if (key) payload.chat.openaiKey = key;
-      if (model) payload.chat.model = model;
-    } else if (status.provider === 'ollama') {
-      if (url) payload.chat.ollamaUrl = url;
-      if (model) payload.chat.ollamaModel = model;
-    } else {
-      if (key) payload.chat.customKey = key;
-      if (url) payload.chat.customUrl = url;
-      if (model) payload.chat.model = model;
-    }
-    return providers.save(payload).then(function (next) {
-      status = (next && next.chat) || status;
-      if (root.querySelector('[data-chat-key]')) root.querySelector('[data-chat-key]').value = '';
-      render();
-      return status;
-    });
   }
 
   function paperText() {
@@ -152,24 +109,34 @@
       setNote('Paper chat is only available in the desktop app.', true);
       return;
     }
+    var pendingHistory = history.slice();
+    history.push({ role: 'user', content: question });
+    if (field) field.value = '';
+    renderHistory();
     setNote('Reading the paper…', false);
     paperText()
       .then(function (text) {
-        return chat.ask({ question: question, paperText: text, history: history });
+        return chat.ask({ question: question, paperText: text, history: pendingHistory });
       })
       .then(function (result) {
         if (!result || result.ok === false) {
           throw new Error((result && result.error) || 'Chat failed');
         }
-        history.push({ role: 'user', content: question });
         history.push({ role: 'assistant', content: result.answer });
-        if (field) field.value = '';
         renderHistory();
         setNote('', false);
       })
       .catch(function (error) {
+        history.pop();
+        renderHistory();
+        if (field) field.value = question;
         setNote(error && error.message ? error.message : 'Chat failed', true);
       });
+  }
+
+  function applyStatus(next) {
+    status = (next && next.chat) || status;
+    render();
   }
 
   function mount() {
@@ -177,56 +144,31 @@
     if (!root || root.dataset.mounted === '1') return;
     root.dataset.mounted = '1';
     var doc = root.ownerDocument;
+    var header = doc.createElement('div');
+    header.className = 'reader-chat-header';
     var label = doc.createElement('p');
     label.className = 'reader-slot-label';
     label.textContent = 'Ask the paper';
-    var choices = doc.createElement('div');
-    choices.className = 'reader-slot-choices';
-    [
-      { id: 'openai', label: 'OpenAI' },
-      { id: 'ollama', label: 'Local' },
-      { id: 'custom', label: 'Other' },
-    ].forEach(function (provider) {
-      var button = doc.createElement('button');
-      button.type = 'button';
-      button.className = 'reader-slot-choice';
-      button.setAttribute('data-chat-provider', provider.id);
-      button.textContent = provider.label;
-      button.addEventListener('click', function () {
-        status.provider = provider.id;
-        render();
-        saveSettings();
-      });
-      choices.appendChild(button);
+    var meta = doc.createElement('button');
+    meta.type = 'button';
+    meta.className = 'reader-chat-provider';
+    meta.setAttribute('data-chat-provider-label', '');
+    meta.title = 'Chat provider settings';
+    meta.addEventListener('click', function () {
+      if (global.ReaderChrome && global.ReaderChrome.setSettingsOpen) {
+        global.ReaderChrome.setSettingsOpen(true);
+      }
     });
-    var fields = doc.createElement('div');
-    fields.className = 'reader-slot-fields';
-    var url = doc.createElement('input');
-    url.type = 'text';
-    url.setAttribute('data-chat-url', '');
-    var key = doc.createElement('input');
-    key.type = 'password';
-    key.setAttribute('data-chat-key', '');
-    key.autocomplete = 'off';
-    var model = doc.createElement('input');
-    model.type = 'text';
-    model.setAttribute('data-chat-model', '');
-    model.placeholder = 'Model';
-    function saveOnCommit(field) {
-      field.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') saveSettings();
-      });
-      field.addEventListener('change', saveSettings);
-    }
-    saveOnCommit(url);
-    saveOnCommit(key);
-    saveOnCommit(model);
-    fields.appendChild(url);
-    fields.appendChild(key);
-    fields.appendChild(model);
+    header.appendChild(label);
+    header.appendChild(meta);
+
     var log = doc.createElement('div');
-    log.className = 'reader-chat-log';
+    log.className = 'reader-chat-thread';
     log.setAttribute('data-chat-log', '');
+    log.setAttribute('aria-live', 'polite');
+
+    var composer = doc.createElement('div');
+    composer.className = 'reader-chat-composer';
     var question = doc.createElement('input');
     question.type = 'text';
     question.className = 'reader-chat-input';
@@ -236,26 +178,37 @@
     question.addEventListener('keydown', function (event) {
       if (event.key === 'Enter') ask();
     });
+    composer.appendChild(question);
+
     var note = doc.createElement('p');
     note.className = 'reader-slot-note';
     note.setAttribute('data-chat-note', '');
-    root.appendChild(label);
-    root.appendChild(choices);
-    root.appendChild(fields);
+
+    root.appendChild(header);
     root.appendChild(log);
-    root.appendChild(question);
+    root.appendChild(composer);
     root.appendChild(note);
     renderHistory();
 
     var providers = api().providers;
-    if (providers && typeof providers.status === 'function') {
-      providers.status().then(function (next) {
-        status = (next && next.chat) || status;
-        render();
-      }).catch(render);
-    } else {
-      render();
+    var ready = Promise.resolve();
+    if (providers && typeof providers.catalog === 'function') {
+      ready = providers.catalog().then(function (next) {
+        catalog = (next && next.chat) || [];
+      });
     }
+    ready
+      .then(function () {
+        if (providers && typeof providers.status === 'function') {
+          return providers.status().then(applyStatus);
+        }
+        render();
+      })
+      .catch(render);
+
+    doc.addEventListener('paper-reader:providers', function (event) {
+      applyStatus(event.detail);
+    });
   }
 
   global.PaperChat = { mount: mount };

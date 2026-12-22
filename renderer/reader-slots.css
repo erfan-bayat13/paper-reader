@@ -33,30 +33,6 @@
   border-color: var(--hairline-strong);
 }
 
-.reader-slot-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.reader-slot-fields[hidden],
-.reader-slot-fields input[hidden] {
-  display: none;
-}
-
-.reader-slot-fields input,
-.reader-chat-input {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--hairline);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-}
-
 .reader-slot-note {
   margin: 6px 0 0;
   color: var(--text-muted);
@@ -67,28 +43,87 @@
   color: #9a3b2f;
 }
 
-.reader-chat-log {
-  max-height: 140px;
-  overflow: auto;
-  margin-top: 8px;
+#reader-chat.reader-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
 }
 
-.reader-chat-line {
-  margin: 0 0 6px;
-  color: var(--text-primary);
+.reader-chat-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reader-chat-header .reader-slot-label {
+  margin: 0;
+}
+
+.reader-chat-provider {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.reader-chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 168px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.reader-chat-empty {
+  margin: auto 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.reader-chat-bubble {
+  max-width: 88%;
+  padding: 7px 10px;
+  border-radius: 12px;
   font-size: 12px;
   line-height: 1.4;
+  white-space: pre-wrap;
 }
 
-.reader-chat-line.is-user {
-  color: var(--text-secondary);
+.reader-chat-bubble.is-user {
+  align-self: flex-end;
+  background: #1c1c1a;
+  color: #fff;
+  border-bottom-right-radius: 4px;
 }
 
-.reader-chat-line.is-empty {
-  color: var(--text-muted);
+.reader-chat-bubble.is-assistant {
+  align-self: flex-start;
+  background: #eceae4;
+  color: var(--text-primary);
+  border-bottom-left-radius: 4px;
+}
+
+.reader-chat-composer {
+  display: flex;
 }
 
 .reader-chat-input {
   width: 100%;
-  margin-top: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
 }
