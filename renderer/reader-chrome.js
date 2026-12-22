@@ -85,6 +85,27 @@
       });
     });
 
+    var toolsButton = document.getElementById('rail-tools');
+    function setToolsOpen(open) {
+      document.body.classList.toggle('tools-open', open);
+      if (!open) document.body.classList.remove('search-open');
+      if (toolsButton) toolsButton.setAttribute('aria-pressed', open ? 'true' : 'false');
+      if (open) {
+        var field = document.querySelector('.pdf-search-input');
+        if (field && !field.disabled) field.focus();
+      }
+    }
+    if (toolsButton) {
+      toolsButton.addEventListener('click', function () {
+        setToolsOpen(!document.body.classList.contains('tools-open'));
+      });
+    }
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && document.body.classList.contains('tools-open')) {
+        setToolsOpen(false);
+      }
+    });
+
     var rail = document.getElementById('activity-rail');
     if (rail) {
       rail.addEventListener('dragenter', function (event) {

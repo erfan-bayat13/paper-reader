@@ -32,6 +32,12 @@
     var list = host() && host().querySelector('[data-chat-log]');
     if (!list) return;
     list.textContent = '';
+    if (!history.length) {
+      var empty = list.ownerDocument.createElement('p');
+      empty.className = 'reader-chat-line is-empty';
+      empty.textContent = 'Questions and answers appear here.';
+      list.appendChild(empty);
+    }
     history.forEach(function (item) {
       var row = list.ownerDocument.createElement('p');
       row.className = 'reader-chat-line is-' + item.role;
@@ -57,7 +63,7 @@
       url.value = status.provider === 'ollama' ? status.ollamaUrl : status.customUrl;
     }
     if (model) {
-      model.hidden = false;
+      model.hidden = true;
       model.value = status.provider === 'ollama' ? status.ollamaModel : status.model;
     }
     if (key) {
@@ -206,15 +212,18 @@
     model.type = 'text';
     model.setAttribute('data-chat-model', '');
     model.placeholder = 'Model';
-    var save = doc.createElement('button');
-    save.type = 'button';
-    save.className = 'reader-slot-save';
-    save.textContent = 'Save';
-    save.addEventListener('click', saveSettings);
+    function saveOnCommit(field) {
+      field.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') saveSettings();
+      });
+      field.addEventListener('change', saveSettings);
+    }
+    saveOnCommit(url);
+    saveOnCommit(key);
+    saveOnCommit(model);
     fields.appendChild(url);
     fields.appendChild(key);
     fields.appendChild(model);
-    fields.appendChild(save);
     var log = doc.createElement('div');
     log.className = 'reader-chat-log';
     log.setAttribute('data-chat-log', '');
@@ -236,6 +245,7 @@
     root.appendChild(log);
     root.appendChild(question);
     root.appendChild(note);
+    renderHistory();
 
     var providers = api().providers;
     if (providers && typeof providers.status === 'function') {

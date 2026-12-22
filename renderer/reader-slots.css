@@ -84,6 +84,10 @@
   color: var(--text-secondary);
 }
 
+.reader-chat-line.is-empty {
+  color: var(--text-muted);
+}
+
 .reader-chat-input {
   width: 100%;
   margin-top: 8px;

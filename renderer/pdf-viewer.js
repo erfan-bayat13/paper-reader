@@ -1277,6 +1277,9 @@
           var field = (state.viewer || viewer).querySelector('.pdf-search-input');
           if (field && !field.disabled) {
             field.ownerDocument.body.classList.add('search-open');
+            field.ownerDocument.body.classList.add('tools-open');
+            var tools = field.ownerDocument.getElementById('rail-tools');
+            if (tools) tools.setAttribute('aria-pressed', 'true');
             field.focus();
             field.select();
           }

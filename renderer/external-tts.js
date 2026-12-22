@@ -43,8 +43,9 @@
     var url = root.querySelector('[data-tts-url]');
     var voice = root.querySelector('[data-tts-custom-voice]');
     if (url) url.hidden = status.provider !== 'custom';
-    if (voice) voice.hidden = status.provider === 'local' || status.provider === 'elevenlabs';
+    if (voice) voice.hidden = status.provider !== 'custom';
     if (key) {
+      key.hidden = status.provider === 'local';
       key.placeholder =
         status.provider === 'elevenlabs' && status.elevenlabsConfigured
           ? 'Key saved locally'
@@ -131,15 +132,18 @@
     voice.setAttribute('data-tts-custom-voice', '');
     voice.placeholder = 'Voice';
     voice.setAttribute('aria-label', 'Speech voice');
-    var save = doc.createElement('button');
-    save.type = 'button';
-    save.className = 'reader-slot-save';
-    save.textContent = 'Save';
-    save.addEventListener('click', saveFromForm);
+    function saveOnCommit(field) {
+      field.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') saveFromForm();
+      });
+      field.addEventListener('change', saveFromForm);
+    }
+    saveOnCommit(url);
+    saveOnCommit(key);
+    saveOnCommit(voice);
     fields.appendChild(url);
     fields.appendChild(key);
     fields.appendChild(voice);
-    fields.appendChild(save);
     var note = doc.createElement('p');
     note.className = 'reader-slot-note';
     note.setAttribute('data-external-tts-note', '');

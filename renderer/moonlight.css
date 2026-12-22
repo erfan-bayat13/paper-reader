@@ -5,15 +5,35 @@
 }
 
 #pdf-viewer .pdf-viewer-toolbar {
+  display: none;
+}
+
+body.tools-open #pdf-viewer .pdf-viewer-toolbar,
+body.search-open #pdf-viewer .pdf-viewer-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 14px;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--hairline);
+  width: 268px;
+  min-height: 0;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(28, 28, 26, 0.08);
+}
+
+body.tools-open #pdf-viewer .pdf-search,
+body.search-open #pdf-viewer .pdf-search {
+  width: 100%;
+}
+
+#tts-bar {
+  display: none;
 }
 
 #pdf-viewer .pdf-viewer-heading,

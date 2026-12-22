@@ -498,33 +498,6 @@
     var bar = doc.createElement('div');
     bar.className = 'tts-toolbar';
 
-    var play = doc.createElement('button');
-    play.type = 'button';
-    play.id = 'tts-play';
-    play.className = 'tts-primary';
-    play.textContent = 'Read aloud';
-    play.addEventListener('click', function () {
-      if (state.paused) resumeReading();
-      else startReading(0);
-    });
-
-    var pause = doc.createElement('button');
-    pause.type = 'button';
-    pause.id = 'tts-pause';
-    pause.textContent = 'Pause';
-    pause.disabled = true;
-    pause.addEventListener('click', pauseReading);
-
-    var stop = doc.createElement('button');
-    stop.type = 'button';
-    stop.id = 'tts-stop';
-    stop.textContent = 'Stop';
-    stop.disabled = true;
-    stop.addEventListener('click', function () {
-      stopPlayback(true);
-      setStatus('Stopped');
-    });
-
     var voiceBlock = doc.createElement('div');
     voiceBlock.className = 'tts-voice-block';
     var voiceCaption = doc.createElement('div');
@@ -554,12 +527,6 @@
     status.className = 'tts-status';
     status.textContent = 'Ready';
 
-    var actions = doc.createElement('div');
-    actions.className = 'tts-actions';
-    actions.appendChild(play);
-    actions.appendChild(pause);
-    actions.appendChild(stop);
-    bar.appendChild(actions);
     bar.appendChild(voiceBlock);
     bar.appendChild(status);
     return bar;
