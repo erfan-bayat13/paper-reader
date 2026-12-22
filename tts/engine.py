@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Local TTS worker. Kokoro is the default engine and reports word timings."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import sys
+import traceback
+import wave
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tts.align import align_words, group_phoneme_words, split_words  # noqa: E402
+
+DEFAULT_ENGINE = "kokoro"
+DEFAULT_VOICE = "af_heart"
+MODEL_DIR = Path(os.environ.get("PAPER_READER_TTS_MODELS", ROOT / "models"))
+KOKORO_MODEL = MODEL_DIR / "kokoro-v1.0.int8.onnx"
+KOKORO_VOICES = MODEL_DIR / "voices-v1.0.bin"
+
+_kokoro = None
+
+
+def _reply(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _wav_base64(samples: np.ndarray, sample_rate: int) -> str:
+    clipped = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
+    pcm = (clipped * 32767.0).astype(np.int16)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(int(sample_rate))
+        handle.writeframes(pcm.tobytes())
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _load_kokoro():
+    global _kokoro
+    if _kokoro is not None:
+        return _kokoro
+    if not KOKORO_MODEL.is_file() or not KOKORO_VOICES.is_file():
+        raise FileNotFoundError(
+            "Kokoro model files are missing. Expected "
+            f"{KOKORO_MODEL.name} and {KOKORO_VOICES.name} in {MODEL_DIR}"
+        )
+    from kokoro_onnx import Kokoro
+
+    _kokoro = Kokoro(str(KOKORO_MODEL), str(KOKORO_VOICES))
+    if not _kokoro.has_timings:
+        raise RuntimeError("This Kokoro export does not report phoneme durations")
+    return _kokoro
+
+
+def _optional_import(name: str):
+    try:
+        return __import__(name)
+    except Exception:
+        return None
+
+
+def list_engines() -> list[dict]:
+    kokoro_ready = KOKORO_MODEL.is_file() and KOKORO_VOICES.is_file()
+    engines = [
+        {
+            "id": "kokoro",
+            "label": "Kokoro",
+            "available": kokoro_ready,
+            "default": True,
+            "timing": "phoneme",
+            "voices": [],
+            "reason": None if kokoro_ready else "Kokoro model files are not installed",
+        },
+        {
+            "id": "phonon",
+            "label": "Phonon",
+            "available": _optional_import("ptts") is not None,
+            "default": False,
+            "timing": "estimated",
+            "voices": ["default"],
+            "reason": None
+            if _optional_import("ptts") is not None
+            else "Phonon (ptts) is not installed",
+        },
+        {
+            "id": "pocket",
+            "label": "Pocket TTS",
+            "available": _optional_import("pocket_tts_timestamped") is not None
+            or _optional_import("pocket_tts") is not None,
+            "default": False,
+            "timing": "native-or-estimated",
+            "voices": ["alba"],
+            "reason": None
+            if (
+                _optional_import("pocket_tts_timestamped") is not None
+                or _optional_import("pocket_tts") is not None
+            )
+            else "Pocket TTS is not installed",
+        },
+    ]
+    if kokoro_ready:
+        try:
+            engines[0]["voices"] = _load_kokoro().get_voices()
+        except Exception as error:
+            engines[0]["available"] = False
+            engines[0]["reason"] = str(error)
+    return engines
+
+
+def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
+    kokoro = _load_kokoro()
+    voice = voice or DEFAULT_VOICE
+    samples, sample_rate, timings = kokoro.create_timed(
+        text, voice=voice, speed=speed, lang="en-us"
+    )
+    duration = float(len(samples) / sample_rate) if sample_rate else 0.0
+    spoken = group_phoneme_words(timings)
+    words = align_words(
+        split_words(text),
+        spoken,
+        duration,
+        phonemize=lambda word: kokoro.tokenizer.phonemize(word, "en-us"),
+    )
+    return {
+        "engine": "kokoro",
+        "voice": voice,
+        "sampleRate": int(sample_rate),
+        "duration": duration,
+        "timing": "phoneme",
+        "wavBase64": _wav_base64(samples, sample_rate),
+        "words": words,
+    }
+
+
+def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
+    import ptts
+
+    tts = ptts.TTS(lang="en")
+    samples = np.asarray(tts.synth(text), dtype=np.float32)
+    sample_rate = int(getattr(tts, "sample_rate", 24000) or 24000)
+    duration = float(len(samples) / sample_rate) if sample_rate else 0.0
+    words = align_words(split_words(text), [], duration)
+    return {
+        "engine": "phonon",
+        "voice": voice or "default",
+        "sampleRate": sample_rate,
+        "duration": duration,
+        "timing": "estimated",
+        "wavBase64": _wav_base64(samples, sample_rate),
+        "words": words,
+        "note": "Phonon does not emit word timestamps; highlight timing is estimated from word length.",
+    }
+
+
+def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
+    voice = voice or "alba"
+    timestamped = _optional_import("pocket_tts_timestamped")
+    if timestamped is not None:
+        from pocket_tts_timestamped import TTSModel
+
+        model = TTSModel.load_model()
+        state = model.get_state_for_audio_prompt(voice)
+        result = model.generate_audio_with_timestamps(state, text)
+        audio = result.audio
+        samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
+        sample_rate = int(model.sample_rate)
+        duration = float(len(samples) / sample_rate) if sample_rate else 0.0
+        native = []
+        for item in result.words:
+            native.append(
+                {
+                    "phonemes": getattr(item, "word", ""),
+                    "start": float(getattr(item, "start_time", 0.0)),
+                    "end": float(getattr(item, "end_time", 0.0)),
+                }
+            )
+        words = align_words(split_words(text), native, duration)
+        timing = "native"
+    else:
+        from pocket_tts import TTSModel
+
+        model = TTSModel.load_model()
+        state = model.get_state_for_audio_prompt(voice)
+        audio = model.generate_audio(state, text)
+        samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
+        sample_rate = int(model.sample_rate)
+        duration = float(len(samples) / sample_rate) if sample_rate else 0.0
+        words = align_words(split_words(text), [], duration)
+        timing = "estimated"
+    return {
+        "engine": "pocket",
+        "voice": voice,
+        "sampleRate": sample_rate,
+        "duration": duration,
+        "timing": timing,
+        "wavBase64": _wav_base64(samples, sample_rate),
+        "words": words,
+    }
+
+
+def synthesize(text: str, engine: str, voice: str, speed: float) -> dict:
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Nothing to read")
+    speed = float(speed or 1.0)
+    engine = (engine or DEFAULT_ENGINE).lower()
+    if engine == "kokoro":
+        return _synthesize_kokoro(text, voice or DEFAULT_VOICE, speed)
+    if engine == "phonon":
+        return _synthesize_phonon(text, voice, speed)
+    if engine == "pocket":
+        return _synthesize_pocket(text, voice, speed)
+    raise ValueError(f"Unknown engine {engine}")
+
+
+def handle(message: dict) -> dict:
+    cmd = message.get("cmd")
+    request_id = message.get("id")
+    if cmd == "status":
+        return {
+            "id": request_id,
+            "ok": True,
+            "defaultEngine": DEFAULT_ENGINE,
+            "defaultVoice": DEFAULT_VOICE,
+            "engines": list_engines(),
+        }
+    if cmd == "synthesize":
+        result = synthesize(
+            message.get("text", ""),
+            message.get("engine") or DEFAULT_ENGINE,
+            message.get("voice") or DEFAULT_VOICE,
+            message.get("speed") or 1.0,
+        )
+        result["id"] = request_id
+        result["ok"] = True
+        return result
+    raise ValueError(f"Unknown command {cmd}")
+
+
+def main() -> None:
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        request_id = None
+        try:
+            message = json.loads(line)
+            request_id = message.get("id")
+            _reply(handle(message))
+        except Exception as error:
+            _reply(
+                {
+                    "id": request_id,
+                    "ok": False,
+                    "error": str(error),
+                    "detail": traceback.format_exc(limit=4),
+                }
+            )
+
+
+if __name__ == "__main__":
+    main()

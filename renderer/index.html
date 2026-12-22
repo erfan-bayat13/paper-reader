@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' file:; img-src 'self' data: blob:; font-src 'self' data: file:; worker-src 'self' blob: file:; connect-src 'self' blob: data: file:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' file:; img-src 'self' data: blob:; font-src 'self' data: file:; worker-src 'self' blob: file:; connect-src 'self' blob: data: file:; media-src 'self' blob:"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Paper Reader</title>
@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="library-sidebar.css" />
     <link rel="stylesheet" href="pdf-viewer.css" />
     <link rel="stylesheet" href="notes-panel.css" />
+    <link rel="stylesheet" href="tts-highlight.css" />
   </head>
   <body>
     <div class="app">
@@ -35,5 +36,6 @@
     <script src="library-sidebar.js"></script>
     <script src="pdf-viewer.js"></script>
     <script src="notes-panel.js"></script>
+    <script src="tts-highlight.js"></script>
   </body>
 </html>

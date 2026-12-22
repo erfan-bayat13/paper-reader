@@ -1,0 +1,68 @@
+/* TTS controls and word highlight for the PDF.js word layer. */
+
+#pdf-viewer .tts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 16px;
+  background: #f7f7f8;
+  border-bottom: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
+}
+
+#pdf-viewer .tts-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+}
+
+#pdf-viewer .tts-toolbar select,
+#pdf-viewer .tts-toolbar button {
+  height: 26px;
+  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text-primary, #1d1d1f);
+  font: inherit;
+  font-size: 12px;
+}
+
+#pdf-viewer .tts-toolbar button {
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+#pdf-viewer .tts-toolbar button.tts-primary {
+  background: #1d1d1f;
+  border-color: #1d1d1f;
+  color: #fff;
+}
+
+#pdf-viewer .tts-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#pdf-viewer .tts-status {
+  margin-left: auto;
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+}
+
+#pdf-viewer .textLayer .pdf-word {
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+#pdf-viewer .textLayer .pdf-word.is-read {
+  background: rgba(255, 214, 102, 0.16);
+}
+
+#pdf-viewer .textLayer .pdf-word.is-active {
+  background: rgba(255, 204, 0, 0.48);
+  box-shadow: inset 0 -2px 0 rgba(180, 120, 0, 0.75);
+}

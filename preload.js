@@ -18,4 +18,8 @@ contextBridge.exposeInMainWorld('paperReader', {
       };
     },
   },
+  tts: {
+    status: () => ipcRenderer.invoke('tts:status'),
+    synthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
+  },
 });
