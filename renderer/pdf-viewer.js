@@ -16,8 +16,10 @@
   var CMAP_URL = '../node_modules/pdfjs-dist/cmaps/';
   var STANDARD_FONT_URL = '../node_modules/pdfjs-dist/standard_fonts/';
   var PAGE_GAP_PADDING = 48;
-  var MIN_SCALE = 0.6;
-  var MAX_SCALE = 2.4;
+  var ZOOM_MIN = 0.5;
+  var ZOOM_MAX = 3;
+  var ZOOM_STEP = 0.1;
+  var ZOOM_DEFAULT = 1;
 
   var pdfjsLib = null;
   var pdfjsLoading = null;
@@ -39,6 +41,9 @@
     searchMatches: [],
     searchIndex: -1,
     searchKeysBound: false,
+    zoom: ZOOM_DEFAULT,
+    fitMode: 'width',
+    zoomKeysBound: false,
   };
 
   function resolveViewer(target) {
@@ -92,6 +97,92 @@
     status.setAttribute('data-role', 'page-status');
     status.textContent = pageLabel || '';
     toolbar.appendChild(status);
+
+    var zoomGroup = doc.createElement('div');
+    zoomGroup.className = 'pdf-viewer-zoom';
+    zoomGroup.setAttribute('role', 'group');
+    zoomGroup.setAttribute('aria-label', 'Zoom');
+
+    var zoomOut = doc.createElement('button');
+    zoomOut.type = 'button';
+    zoomOut.className = 'pdf-viewer-btn pdf-viewer-zoom-out';
+    zoomOut.textContent = '−';
+    zoomOut.title = 'Zoom out';
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+
+    var zoomInput = doc.createElement('input');
+    zoomInput.className = 'pdf-viewer-zoom-input';
+    zoomInput.type = 'text';
+    zoomInput.inputMode = 'decimal';
+    zoomInput.setAttribute('aria-label', 'Zoom percentage');
+    zoomInput.autocomplete = 'off';
+    zoomInput.spellcheck = false;
+
+    var zoomIn = doc.createElement('button');
+    zoomIn.type = 'button';
+    zoomIn.className = 'pdf-viewer-btn pdf-viewer-zoom-in';
+    zoomIn.textContent = '+';
+    zoomIn.title = 'Zoom in';
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+
+    var fitWidthBtn = doc.createElement('button');
+    fitWidthBtn.type = 'button';
+    fitWidthBtn.className = 'pdf-viewer-btn pdf-viewer-btn-text pdf-viewer-fit-width';
+    fitWidthBtn.textContent = 'Width';
+    fitWidthBtn.title = 'Fit width';
+    fitWidthBtn.setAttribute('aria-label', 'Fit width');
+
+    var fitPageBtn = doc.createElement('button');
+    fitPageBtn.type = 'button';
+    fitPageBtn.className = 'pdf-viewer-btn pdf-viewer-btn-text pdf-viewer-fit-page';
+    fitPageBtn.textContent = 'Page';
+    fitPageBtn.title = 'Fit page';
+    fitPageBtn.setAttribute('aria-label', 'Fit page');
+
+    zoomGroup.appendChild(zoomOut);
+    zoomGroup.appendChild(zoomInput);
+    zoomGroup.appendChild(zoomIn);
+    zoomGroup.appendChild(fitWidthBtn);
+    zoomGroup.appendChild(fitPageBtn);
+    toolbar.appendChild(zoomGroup);
+
+    var pageNav = doc.createElement('div');
+    pageNav.className = 'pdf-viewer-page-nav';
+    pageNav.setAttribute('role', 'group');
+    pageNav.setAttribute('aria-label', 'Page navigation');
+
+    var prevPage = doc.createElement('button');
+    prevPage.type = 'button';
+    prevPage.className = 'pdf-viewer-btn pdf-viewer-page-prev';
+    prevPage.textContent = '‹';
+    prevPage.title = 'Previous page';
+    prevPage.setAttribute('aria-label', 'Previous page');
+
+    var pageInput = doc.createElement('input');
+    pageInput.className = 'pdf-viewer-page-input';
+    pageInput.type = 'text';
+    pageInput.inputMode = 'numeric';
+    pageInput.setAttribute('aria-label', 'Page number');
+    pageInput.setAttribute('aria-valuemin', '1');
+    pageInput.autocomplete = 'off';
+    pageInput.spellcheck = false;
+
+    var pageTotal = doc.createElement('span');
+    pageTotal.className = 'pdf-viewer-page-total';
+    pageTotal.textContent = '/ 0';
+
+    var nextPage = doc.createElement('button');
+    nextPage.type = 'button';
+    nextPage.className = 'pdf-viewer-btn pdf-viewer-page-next';
+    nextPage.textContent = '›';
+    nextPage.title = 'Next page';
+    nextPage.setAttribute('aria-label', 'Next page');
+
+    pageNav.appendChild(prevPage);
+    pageNav.appendChild(pageInput);
+    pageNav.appendChild(pageTotal);
+    pageNav.appendChild(nextPage);
+    toolbar.appendChild(pageNav);
 
     var highlightButton = doc.createElement('button');
     highlightButton.type = 'button';
@@ -201,6 +292,9 @@
     bindHighlightSelection(viewer);
     applyStoredHighlights();
     bindSearch(viewer);
+    bindZoomControls(viewer);
+    syncZoomUi(viewer);
+    syncPageUi(viewer);
     if (state.searchQuery) {
       applySearch(state.searchQuery, { jump: false });
     }
@@ -239,6 +333,7 @@
     box.appendChild(title);
     box.appendChild(copy);
     viewer.appendChild(box);
+    bindZoomControls(viewer);
   }
 
   function renderPlaceholder(viewer) {
@@ -256,11 +351,50 @@
     return Math.max(240, width - PAGE_GAP_PADDING);
   }
 
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function roundZoom(value) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function formatZoom(value) {
+    return Math.round(value * 100) + '%';
+  }
+
+  function parsePage(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text || !/^\d+$/.test(text)) return null;
+    var page = parseInt(text, 10);
+    return isFinite(page) ? page : null;
+  }
+
+  function parseZoom(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    var hadPercent = text.indexOf('%') !== -1;
+    var number = Number(text.replace(/%/g, ''));
+    if (!isFinite(number) || number <= 0) return null;
+    var ratio = hadPercent || number > ZOOM_MAX ? number / 100 : number;
+    return clamp(roundZoom(ratio), ZOOM_MIN, ZOOM_MAX);
+  }
+
   function pageScale(page, viewer) {
     var base = page.getViewport({ scale: 1 });
-    var scale = availablePageWidth(viewer) / base.width;
-    if (scale < MIN_SCALE) scale = MIN_SCALE;
-    if (scale > MAX_SCALE) scale = MAX_SCALE;
+    var scale;
+    if (state.fitMode === 'page') {
+      var pages = viewer.querySelector('.pdf-viewer-pages');
+      var availW = availablePageWidth(viewer);
+      var availH = Math.max(240, (pages ? pages.clientHeight : viewer.clientHeight) - PAGE_GAP_PADDING);
+      scale = Math.min(availW / base.width, availH / base.height);
+    } else if (state.fitMode === 'width') {
+      scale = availablePageWidth(viewer) / base.width;
+    } else {
+      scale = state.zoom;
+    }
+    scale = clamp(roundZoom(scale), ZOOM_MIN, ZOOM_MAX);
+    state.zoom = scale;
     return scale;
   }
 
@@ -381,6 +515,7 @@
       }
     }
     status.textContent = current + ' / ' + state.pdf.numPages;
+    syncPageUi(viewer);
   }
 
   function bindPageScroll(viewer) {
@@ -599,10 +734,10 @@
       global.clearTimeout(state.resizeTimer);
     }
     state.resizeTimer = global.setTimeout(function () {
+      if (state.fitMode !== 'width' && state.fitMode !== 'page') return;
       var width = availablePageWidth(state.viewer);
       if (Math.abs(width - state.lastWidth) < 8) return;
-      state.renderToken += 1;
-      renderDocument(state.viewer, state.renderToken);
+      rerenderKeepingPage();
     }, 120);
   }
 
@@ -631,6 +766,7 @@
     }
     state.currentPage = next;
     updatePageStatus(viewer);
+    syncPageUi(viewer);
     emitViewer('pdf-viewer:pagechange', { pageNumber: next, fromJump: true });
     return Promise.resolve({ pageNumber: next });
   }
@@ -657,6 +793,287 @@
         return goToPage(pageNumber);
       });
     });
+  }
+
+  function hasPdf() {
+    return !!state.pdf;
+  }
+
+  function pageCount() {
+    return state.pdf ? state.pdf.numPages : 0;
+  }
+
+  function syncZoomUi(viewer) {
+    viewer = viewer || state.viewer || resolveViewer();
+    if (!viewer) return;
+    var input = viewer.querySelector('.pdf-viewer-zoom-input');
+    var zoomOut = viewer.querySelector('.pdf-viewer-zoom-out');
+    var zoomIn = viewer.querySelector('.pdf-viewer-zoom-in');
+    var fitWidthBtn = viewer.querySelector('.pdf-viewer-fit-width');
+    var fitPageBtn = viewer.querySelector('.pdf-viewer-fit-page');
+    var enabled = hasPdf();
+    if (input) {
+      input.disabled = !enabled;
+      if (viewer.ownerDocument.activeElement !== input) {
+        input.value = enabled ? formatZoom(state.zoom) : '';
+      }
+    }
+    if (zoomOut) zoomOut.disabled = !enabled || state.zoom <= ZOOM_MIN + 0.001;
+    if (zoomIn) zoomIn.disabled = !enabled || state.zoom >= ZOOM_MAX - 0.001;
+    if (fitWidthBtn) fitWidthBtn.disabled = !enabled;
+    if (fitPageBtn) fitPageBtn.disabled = !enabled;
+  }
+
+  function syncPageUi(viewer) {
+    viewer = viewer || state.viewer || resolveViewer();
+    if (!viewer) return;
+    var input = viewer.querySelector('.pdf-viewer-page-input');
+    var total = viewer.querySelector('.pdf-viewer-page-total');
+    var prev = viewer.querySelector('.pdf-viewer-page-prev');
+    var next = viewer.querySelector('.pdf-viewer-page-next');
+    var enabled = hasPdf();
+    var count = pageCount();
+    var page = state.currentPage || 1;
+    if (input) {
+      input.disabled = !enabled;
+      input.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+      input.setAttribute('aria-valuenow', enabled ? String(page) : '0');
+      input.setAttribute('aria-valuemax', String(count));
+      if (viewer.ownerDocument.activeElement !== input) {
+        input.value = enabled ? String(page) : '';
+      }
+    }
+    if (total) total.textContent = enabled ? '/ ' + count : '/ 0';
+    if (prev) prev.disabled = !enabled || page <= 1;
+    if (next) next.disabled = !enabled || page >= count;
+  }
+
+  function rerenderKeepingPage() {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer || !state.pdf) return Promise.resolve(null);
+    var page = state.currentPage || 1;
+    state.renderToken += 1;
+    var token = state.renderToken;
+    return renderDocument(viewer, token).then(function () {
+      if (token !== state.renderToken) return null;
+      return goToPage(page);
+    });
+  }
+
+  function applyZoom(nextZoom, options) {
+    options = options || {};
+    if (!hasPdf()) return Promise.resolve(state.zoom);
+    var zoom = clamp(roundZoom(nextZoom), ZOOM_MIN, ZOOM_MAX);
+    state.zoom = zoom;
+    if (options.fitMode) state.fitMode = options.fitMode;
+    else if (!options.preserveFit) state.fitMode = null;
+    syncZoomUi();
+    return rerenderKeepingPage().then(function () {
+      return state.zoom;
+    });
+  }
+
+  function setZoom(nextZoom) {
+    var parsed = typeof nextZoom === 'number' ? clamp(roundZoom(nextZoom), ZOOM_MIN, ZOOM_MAX) : parseZoom(nextZoom);
+    if (parsed == null) {
+      syncZoomUi();
+      return Promise.resolve(state.zoom);
+    }
+    return applyZoom(parsed);
+  }
+
+  function zoomBy(delta) {
+    return applyZoom(state.zoom + delta);
+  }
+
+  function fitWidth() {
+    if (!hasPdf()) return Promise.resolve(state.zoom);
+    state.fitMode = 'width';
+    return rerenderKeepingPage().then(function () {
+      syncZoomUi();
+      return state.zoom;
+    });
+  }
+
+  function fitPage() {
+    if (!hasPdf()) return Promise.resolve(state.zoom);
+    state.fitMode = 'page';
+    return rerenderKeepingPage().then(function () {
+      syncZoomUi();
+      return state.zoom;
+    });
+  }
+
+  function commitZoomInput(viewer) {
+    var input = viewer.querySelector('.pdf-viewer-zoom-input');
+    var parsed = parseZoom(input && input.value);
+    if (parsed == null) {
+      if (input) input.value = hasPdf() ? formatZoom(state.zoom) : '';
+      return;
+    }
+    applyZoom(parsed);
+  }
+
+  function commitPageInput(viewer) {
+    var input = viewer.querySelector('.pdf-viewer-page-input');
+    var parsed = parsePage(input && input.value);
+    if (parsed == null) {
+      if (input) input.value = hasPdf() ? String(state.currentPage || 1) : '';
+      return;
+    }
+    goToPage(parsed).then(function () {
+      if (input) input.value = String(state.currentPage || 1);
+    });
+  }
+
+  function isTypingTarget(target) {
+    if (!target || !target.tagName) return false;
+    var tag = target.tagName.toLowerCase();
+    return tag === 'input' || tag === 'textarea' || target.isContentEditable;
+  }
+
+  function bindZoomControls(viewer) {
+    var zoomOut = viewer.querySelector('.pdf-viewer-zoom-out');
+    var zoomIn = viewer.querySelector('.pdf-viewer-zoom-in');
+    var zoomInput = viewer.querySelector('.pdf-viewer-zoom-input');
+    var fitWidthBtn = viewer.querySelector('.pdf-viewer-fit-width');
+    var fitPageBtn = viewer.querySelector('.pdf-viewer-fit-page');
+    var prev = viewer.querySelector('.pdf-viewer-page-prev');
+    var next = viewer.querySelector('.pdf-viewer-page-next');
+    var pageInput = viewer.querySelector('.pdf-viewer-page-input');
+
+    if (zoomOut && zoomOut.dataset.bound !== '1') {
+      zoomOut.dataset.bound = '1';
+      zoomOut.addEventListener('click', function () {
+        zoomBy(-ZOOM_STEP);
+      });
+    }
+    if (zoomIn && zoomIn.dataset.bound !== '1') {
+      zoomIn.dataset.bound = '1';
+      zoomIn.addEventListener('click', function () {
+        zoomBy(ZOOM_STEP);
+      });
+    }
+    if (fitWidthBtn && fitWidthBtn.dataset.bound !== '1') {
+      fitWidthBtn.dataset.bound = '1';
+      fitWidthBtn.addEventListener('click', fitWidth);
+    }
+    if (fitPageBtn && fitPageBtn.dataset.bound !== '1') {
+      fitPageBtn.dataset.bound = '1';
+      fitPageBtn.addEventListener('click', fitPage);
+    }
+    if (zoomInput && zoomInput.dataset.bound !== '1') {
+      zoomInput.dataset.bound = '1';
+      zoomInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitZoomInput(viewer);
+          zoomInput.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          syncZoomUi(viewer);
+          zoomInput.blur();
+        }
+      });
+      zoomInput.addEventListener('blur', function () {
+        commitZoomInput(viewer);
+      });
+    }
+    if (prev && prev.dataset.bound !== '1') {
+      prev.dataset.bound = '1';
+      prev.addEventListener('click', function () {
+        goToPage((state.currentPage || 1) - 1);
+      });
+    }
+    if (next && next.dataset.bound !== '1') {
+      next.dataset.bound = '1';
+      next.addEventListener('click', function () {
+        goToPage((state.currentPage || 1) + 1);
+      });
+    }
+    if (pageInput && pageInput.dataset.bound !== '1') {
+      pageInput.dataset.bound = '1';
+      pageInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitPageInput(viewer);
+          pageInput.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          syncPageUi(viewer);
+          pageInput.blur();
+        }
+      });
+      pageInput.addEventListener('blur', function () {
+        commitPageInput(viewer);
+      });
+      pageInput.addEventListener('focus', function () {
+        pageInput.select();
+      });
+    }
+
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    if (pages && pages.dataset.zoomWheel !== '1') {
+      pages.dataset.zoomWheel = '1';
+      pages.addEventListener(
+        'wheel',
+        function (event) {
+          if (!hasPdf() || !(event.ctrlKey || event.metaKey)) return;
+          event.preventDefault();
+          var direction = event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
+          applyZoom(state.zoom + direction);
+        },
+        { passive: false }
+      );
+    }
+
+    if (!state.zoomKeysBound) {
+      state.zoomKeysBound = true;
+      viewer.ownerDocument.addEventListener('keydown', function (event) {
+        var mod = event.metaKey || event.ctrlKey;
+        if (mod && (event.key === '=' || event.key === '+' || event.code === 'NumpadAdd')) {
+          event.preventDefault();
+          if (hasPdf()) zoomBy(ZOOM_STEP);
+          return;
+        }
+        if (mod && (event.key === '-' || event.code === 'NumpadSubtract')) {
+          event.preventDefault();
+          if (hasPdf()) zoomBy(-ZOOM_STEP);
+          return;
+        }
+        if (mod && event.key === '0') {
+          event.preventDefault();
+          if (hasPdf()) applyZoom(ZOOM_DEFAULT);
+          return;
+        }
+        if (!hasPdf() || isTypingTarget(event.target)) return;
+        if (event.key === 'PageDown') {
+          event.preventDefault();
+          goToPage((state.currentPage || 1) + 1);
+        } else if (event.key === 'PageUp') {
+          event.preventDefault();
+          goToPage((state.currentPage || 1) - 1);
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          goToPage(1);
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          goToPage(pageCount());
+        }
+      });
+    }
+
+    syncZoomUi(viewer);
+    syncPageUi(viewer);
+  }
+
+  function getViewerState() {
+    return {
+      page: hasPdf() ? state.currentPage || 1 : 0,
+      pageCount: pageCount(),
+      zoom: state.zoom,
+      fitMode: state.fitMode,
+    };
   }
 
   function searchApi() {
@@ -1049,6 +1466,16 @@
     },
     goToPage: goToPage,
     goToDestination: goToDestination,
+    setZoom: setZoom,
+    zoomIn: function () {
+      return zoomBy(ZOOM_STEP);
+    },
+    zoomOut: function () {
+      return zoomBy(-ZOOM_STEP);
+    },
+    fitWidth: fitWidth,
+    fitPage: fitPage,
+    getState: getViewerState,
     viewerId: VIEWER_ID,
     defaultSrc: DEFAULT_PDF_URL,
   };
