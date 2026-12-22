@@ -6,7 +6,7 @@
   flex-direction: column;
   padding: 0;
   overflow: hidden;
-  background: var(--bg-pdf, #eceae4);
+  background: var(--bg-pdf, #f6d7bf);
 }
 
 #pdf-viewer .pdf-viewer-toolbar {
@@ -119,7 +119,7 @@
   padding: 0 7px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 5px;
-  background: #fff;
+  background: var(--bg-surface, #fffaf6);
   color: var(--text-primary, #1d1d1f);
   font: inherit;
   font-size: 11px;
@@ -148,7 +148,7 @@
   padding: 0 6px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 5px;
-  background: #fff;
+  background: var(--bg-surface, #fffaf6);
   color: var(--text-primary, #1d1d1f);
   font: inherit;
   font-size: 10px;
@@ -213,7 +213,7 @@
 
 #pdf-viewer .pdf-search-result:hover,
 #pdf-viewer .pdf-search-result.is-current {
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(226, 91, 69, 0.12);
 }
 
 #pdf-viewer .pdf-search-result-meta {
@@ -265,7 +265,7 @@
   padding: 0 5px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 5px;
-  background: #ffffff;
+  background: var(--bg-surface, #fffaf6);
   color: var(--text-primary, #1d1d1f);
   font: inherit;
   font-size: 13px;
@@ -298,7 +298,7 @@
   padding: 0 4px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 5px;
-  background: #ffffff;
+  background: var(--bg-surface, #fffaf6);
   color: var(--text-primary, #1d1d1f);
   font: inherit;
   font-size: 11px;
@@ -332,7 +332,7 @@
   padding: 0 7px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 5px;
-  background: #fff;
+  background: var(--bg-surface, #fffaf6);
   color: var(--text-primary, #1d1d1f);
   font: inherit;
   font-size: 10px;
@@ -435,7 +435,7 @@
 }
 
 #pdf-viewer .textLayer ::selection {
-  background: rgba(0, 122, 255, 0.28);
+  background: rgba(226, 91, 69, 0.28);
 }
 
 #pdf-viewer .textLayer .endOfContent {

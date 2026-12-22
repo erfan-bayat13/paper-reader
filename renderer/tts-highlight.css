@@ -36,9 +36,9 @@
 }
 
 #reader-tts .tts-voice-choice[aria-pressed='true'] {
-  background: #fff;
-  border-color: var(--hairline-strong, #d5d2c9);
-  color: var(--text-primary, #1c1c1a);
+  background: var(--accent-soft, #ffd8c8);
+  border-color: var(--accent, #e25b45);
+  color: var(--accent-strong, #c94432);
 }
 
 #reader-tts .tts-actions {
@@ -53,8 +53,8 @@
   height: 28px;
   border: 1px solid var(--hairline, #e4e2db);
   border-radius: 8px;
-  background: #fff;
-  color: var(--text-primary, #1c1c1a);
+  background: var(--bg-surface, #fffaf6);
+  color: var(--text-primary, #3b241c);
   font: inherit;
   font-size: 12px;
 }
@@ -65,8 +65,8 @@
 }
 
 #reader-tts .tts-toolbar button.tts-primary {
-  background: #1c1c1a;
-  border-color: #1c1c1a;
+  background: var(--accent, #e25b45);
+  border-color: var(--accent, #e25b45);
   color: #fff;
 }
 

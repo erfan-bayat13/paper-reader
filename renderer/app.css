@@ -3,16 +3,23 @@
   --library-width: 220px;
   --sidebar-width: 312px;
   --rail-width: 44px;
-  --bg-window: #f6f5f2;
-  --bg-titlebar: #f6f5f2;
-  --bg-library: #f3f2ee;
-  --bg-pdf: #eceae4;
-  --bg-sidebar: #f7f6f3;
-  --text-primary: #1c1c1a;
-  --text-secondary: #6f6e69;
-  --text-muted: #9a9892;
-  --hairline: #e4e2db;
-  --hairline-strong: #d5d2c9;
+  --bg-window: #fff4ea;
+  --bg-titlebar: #ffe8d6;
+  --bg-library: #ffe3cf;
+  --bg-pdf: #f6d7bf;
+  --bg-sidebar: #fff1e6;
+  --bg-surface: #fffaf6;
+  --text-primary: #3b241c;
+  --text-secondary: #8a5644;
+  --text-muted: #c0846c;
+  --hairline: #f0cbb4;
+  --hairline-strong: #e3b394;
+  --accent: #e25b45;
+  --accent-strong: #c94432;
+  --accent-soft: #ffd8c8;
+  --chat-user: #e25b45;
+  --chat-assistant: #ffe0cf;
+  --bg-toolbar: #fff6ee;
   --radius-chrome: 8px;
   --control-height: 28px;
   --traffic-close: #ff5f57;
@@ -92,7 +99,7 @@ body.window-focused .traffic-light.maximize { background: var(--traffic-maximize
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
   border-radius: 999px;
-  background: #fff;
+  background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
@@ -101,8 +108,8 @@ body.window-focused .traffic-light.maximize { background: var(--traffic-maximize
 
 .library-toggle[aria-pressed="true"],
 .settings-toggle[aria-pressed="true"] {
-  background: #1c1c1a;
-  border-color: #1c1c1a;
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 
@@ -111,7 +118,7 @@ body.window-focused .traffic-light.maximize { background: var(--traffic-maximize
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
   border-radius: 999px;
-  background: #fff;
+  background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
@@ -167,7 +174,7 @@ body.library-open .workspace {
 }
 
 .activity-rail.is-drop-target {
-  background: #eceae4;
+  background: var(--accent-soft);
 }
 
 .rail-button {
@@ -195,8 +202,8 @@ body.library-open .workspace {
 }
 
 .rail-button[aria-pressed="true"] {
-  background: #fff;
-  color: var(--text-primary);
+  background: var(--bg-surface);
+  color: var(--accent-strong);
 }
 
 .region {
@@ -338,8 +345,8 @@ body.notes-open .reader-more-panel {
 }
 
 .reader-source-btn[aria-pressed="true"] {
-  background: #fff;
+  background: var(--bg-surface);
   color: var(--text-primary);
-  border-color: var(--hairline-strong);
+  border-color: var(--accent);
 }
 

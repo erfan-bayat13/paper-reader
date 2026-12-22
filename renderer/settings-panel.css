@@ -34,7 +34,7 @@ body.settings-open .settings-panel {
   padding: 18px 18px 16px;
   border: 1px solid var(--hairline);
   border-radius: 14px;
-  background: #fff;
+  background: var(--bg-surface);
 }
 
 .settings-group h2 {
@@ -63,8 +63,8 @@ body.settings-open .settings-panel {
 }
 
 .settings-choice[aria-pressed="true"] {
-  background: #1c1c1a;
-  border-color: #1c1c1a;
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 
@@ -93,7 +93,7 @@ body.settings-open .settings-panel {
   padding: 0 10px;
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  background: #fafaf8;
+  background: #fff7f1;
   color: var(--text-primary);
   font: inherit;
   font-size: 13px;
@@ -101,8 +101,8 @@ body.settings-open .settings-panel {
 
 .settings-save {
   margin-top: 14px;
-  background: #1c1c1a;
-  border-color: #1c1c1a;
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 
