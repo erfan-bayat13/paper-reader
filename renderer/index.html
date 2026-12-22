@@ -52,6 +52,13 @@
         <section id="pdf-viewer" class="region region-pdf" aria-label="PDF viewer"></section>
         <aside id="reader-sidebar" class="region reader-sidebar" aria-label="Read aloud">
           <div id="reader-tts" class="reader-tts"></div>
+          <section class="reader-source" id="reader-source" hidden>
+            <p class="reader-source-label">Read aloud from</p>
+            <div class="reader-source-choices" role="group" aria-label="Read aloud source">
+              <button type="button" class="reader-source-btn" data-tts-source="pdf" aria-pressed="true">PDF text</button>
+              <button type="button" class="reader-source-btn" data-tts-source="arxiv" aria-pressed="false">arXiv text</button>
+            </div>
+          </section>
           <aside id="pdf-comment-margin" class="pdf-comment-margin" aria-label="Comments" hidden></aside>
           <div class="reader-more">
             <div class="reader-more-toggles">

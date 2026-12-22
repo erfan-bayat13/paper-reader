@@ -7,6 +7,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 const { collectAnnotations, writeExport } = require('./lib/export-annotations');
+const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 
@@ -195,7 +196,54 @@ function publicPaper(paper) {
     title: paper.title,
     originalName: paper.originalName,
     importedAt: paper.importedAt,
+    arxivId: paper.arxivId || '',
+    hasArxivText: Boolean(paper.hasArxivText),
   };
+}
+
+function paperTextPath(id) {
+  return path.join(libraryDir(), id + '.txt');
+}
+
+async function fetchBuffer(url) {
+  const response = await fetch(url, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'PaperReader/0.1' },
+  });
+  if (!response.ok) {
+    throw new Error('Could not fetch ' + url);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function importArxivPaper(rawId) {
+  const arxivId = parseArxivId(rawId);
+  if (!arxivId) {
+    throw new Error('Enter an arXiv id or URL.');
+  }
+  const pdfBuffer = await fetchBuffer('https://arxiv.org/pdf/' + arxivId + '.pdf');
+  const paper = importPdfBuffer(arxivId.replace('/', '-') + '.pdf', pdfBuffer);
+  let hasArxivText = false;
+  try {
+    const htmlBuffer = await fetchBuffer('https://arxiv.org/html/' + arxivId);
+    const text = extractArxivText(htmlBuffer.toString('utf8'));
+    if (text.length > 40) {
+      fs.writeFileSync(paperTextPath(paper.id), text, 'utf8');
+      hasArxivText = true;
+    }
+  } catch (_error) {
+    hasArxivText = false;
+  }
+  const papers = readIndex();
+  const stored = papers.find((entry) => entry.id === paper.id);
+  if (stored) {
+    stored.arxivId = arxivId;
+    stored.hasArxivText = hasArxivText;
+    stored.title = stored.title && stored.title !== arxivId.replace('/', '-') ? stored.title : arxivId;
+    writeIndex(papers);
+    return publicPaper(stored);
+  }
+  return paper;
 }
 
 function importPdfBuffer(originalName, buffer) {
@@ -423,6 +471,22 @@ ipcMain.handle('library:import-bytes', (_event, payload) => {
 ipcMain.handle('library:read-pdf', (_event, id) => {
   const bytes = readPaperBytes(id);
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+});
+
+ipcMain.handle('library:import-arxiv', async (_event, rawId) => {
+  return importArxivPaper(rawId);
+});
+
+ipcMain.handle('library:read-tts-text', (_event, id) => {
+  const paper = findPaper(id);
+  if (!paper || !paper.hasArxivText) {
+    return '';
+  }
+  const textPath = paperTextPath(paper.id);
+  if (!isInsideLibrary(textPath) || !fs.existsSync(textPath)) {
+    return '';
+  }
+  return fs.readFileSync(textPath, 'utf8');
 });
 
 ipcMain.handle('tts:synthesize', async (_event, payload) => {

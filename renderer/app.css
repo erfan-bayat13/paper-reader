@@ -273,3 +273,40 @@ body.notes-open .reader-more-panel {
   font-size: 12px;
 }
 
+.reader-source {
+  padding: 4px 16px 8px;
+}
+
+.reader-source[hidden] {
+  display: none;
+}
+
+.reader-source-label {
+  margin: 0 0 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.reader-source-choices {
+  display: flex;
+  gap: 6px;
+}
+
+.reader-source-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reader-source-btn[aria-pressed="true"] {
+  background: #fff;
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+

@@ -268,6 +268,7 @@
       setStatus('No words to read');
       return;
     }
+    var speechSource = await loadSpeechSource();
     var engine = selectedEngine();
     if (engine && engine.available === false) {
       setStatus(engine.reason || 'Selected voice engine is unavailable');
@@ -316,7 +317,7 @@
             : chunk.result.engine === 'pocket'
               ? 'Pocket TTS'
               : chunk.result.engine;
-      setStatus(engineLabel);
+      setStatus(engineLabel + (speechSource === 'arxiv' ? ' · arXiv text' : ''));
     }
 
     function waitForChunkEnd() {

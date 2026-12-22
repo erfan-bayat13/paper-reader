@@ -9,6 +9,24 @@
   min-height: 0;
 }
 
+#library-sidebar .library-arxiv-form {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+#library-sidebar .library-arxiv-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline, #e4e2db);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+
 #library-sidebar .library-sidebar-header {
   display: flex;
   align-items: center;
