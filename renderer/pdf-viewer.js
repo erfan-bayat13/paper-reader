@@ -31,6 +31,7 @@
     resizeObserver: null,
     resizeTimer: 0,
     lastWidth: 0,
+    refitting: false,
     blobUrl: null,
     openPaper: null,
     openingLibrary: false,
@@ -269,7 +270,23 @@
   }
 
   function finishDocumentRender(viewer) {
-    state.lastWidth = availablePageWidth(viewer);
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    var page = viewer.querySelector('.pdf-page');
+    var available = availablePageWidth(viewer);
+    if (
+      !state.refitting &&
+      (state.fitMode === 'width' || state.fitMode === 'page') &&
+      page &&
+      pages &&
+      page.getBoundingClientRect().width > available + 1
+    ) {
+      state.refitting = true;
+      return rerenderKeepingPage().then(function () {
+        state.refitting = false;
+      });
+    }
+    state.refitting = false;
+    state.lastWidth = available;
     updatePageStatus(viewer);
     viewer.dataset.pdfReady = 'true';
     viewer.dataset.pageCount = String(state.pdf ? state.pdf.numPages : 0);
@@ -337,8 +354,12 @@
 
   function availablePageWidth(viewer) {
     var pages = viewer.querySelector('.pdf-viewer-pages');
-    var width = pages ? pages.clientWidth : viewer.clientWidth;
-    return Math.max(240, width - PAGE_GAP_PADDING);
+    if (!pages) return Math.max(240, viewer.clientWidth - PAGE_GAP_PADDING);
+    var style = global.getComputedStyle(pages);
+    var padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    var scrollbar = Math.max(0, pages.offsetWidth - pages.clientWidth);
+    var gutter = scrollbar > 0 ? 0 : 16;
+    return Math.max(240, pages.clientWidth - padding - gutter);
   }
 
   function clamp(value, min, max) {
@@ -382,6 +403,9 @@
       scale = availablePageWidth(viewer) / base.width;
     } else {
       scale = state.zoom;
+    }
+    if (state.fitMode === 'width' || state.fitMode === 'page') {
+      scale = Math.floor(scale * 100) / 100;
     }
     scale = clamp(roundZoom(scale), ZOOM_MIN, ZOOM_MAX);
     state.zoom = scale;
