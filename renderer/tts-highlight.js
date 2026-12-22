@@ -166,10 +166,14 @@
     if (pause) pause.disabled = !playing;
     if (stop) stop.disabled = !state.playing && state.activeIndex < 0;
     if (overlayToggle) {
+      var nextIcon = playing ? 'pause' : 'play';
       overlayToggle.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       overlayToggle.setAttribute('title', playing ? 'Pause' : 'Play');
       overlayToggle.classList.toggle('is-playing', playing);
-      overlayToggle.innerHTML = playing ? pauseIcon() : playIcon();
+      if (overlayToggle.dataset.icon !== nextIcon) {
+        overlayToggle.dataset.icon = nextIcon;
+        overlayToggle.innerHTML = playing ? pauseIcon() : playIcon();
+      }
     }
     if (overlaySkip) overlaySkip.disabled = !state.playing && !state.paused && state.activeIndex < 0;
     if (overlaySkipForward) overlaySkipForward.disabled = !state.playing && !state.paused && state.activeIndex < 0;
@@ -314,8 +318,9 @@
       return;
     }
     var speechSource = await loadSpeechSource();
+    var provider = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
     var engine = selectedEngine();
-    if (engine && engine.available === false) {
+    if (provider === 'local' && engine && engine.available === false) {
       setStatus(engine.reason || 'Selected voice engine is unavailable');
       return;
     }
