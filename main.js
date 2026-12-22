@@ -10,7 +10,7 @@ const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 
-const WINDOW_BACKGROUND = '#f5f5f7';
+const WINDOW_BACKGROUND = '#f4f6f8';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */

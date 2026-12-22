@@ -1,0 +1,63 @@
+/* Moonlight reader chrome. Applied after feature styles. */
+
+#tts-bar.tts-bar-root {
+  background: #ffffff;
+  border-bottom-color: var(--hairline, #e5e7eb);
+}
+
+#pdf-viewer.pdf-viewer-root {
+  background: var(--bg-pdf, #f3f4f6);
+}
+
+#pdf-viewer .pdf-viewer-toolbar {
+  background: #ffffff;
+  border-bottom-color: var(--hairline, #e5e7eb);
+}
+
+#pdf-viewer .pdf-viewer-heading,
+#library-sidebar .library-sidebar-heading,
+#notes-panel .notes-panel-heading,
+#notes-panel .notes-panel-subheading,
+#pdf-outline .outline-panel-heading {
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+#pdf-outline {
+  background: #f8f9fb;
+  border-right-color: var(--hairline, #e5e7eb);
+}
+
+#pdf-viewer .pdf-viewer-pages {
+  background: var(--bg-pdf, #f3f4f6);
+}
+
+#pdf-viewer .pdf-page {
+  border: 1px solid var(--hairline, #e5e7eb);
+  border-radius: var(--radius-chrome, 5px);
+  box-shadow: none;
+}
+
+#pdf-viewer .pdf-viewer-outline-toggle[aria-pressed='true'],
+#pdf-viewer .citation-toggle[aria-pressed='true'] {
+  background: #f3f4f6;
+}
+
+#pdf-viewer .citation-details-panel,
+#pdf-viewer .pdf-comment-margin {
+  background: #ffffff;
+  border-color: var(--hairline, #e5e7eb);
+}
+
+#notes-panel .notes-panel-item,
+#library-sidebar .library-import,
+#notes-panel .notes-panel-export,
+#notes-panel .notes-panel-input {
+  border-color: var(--hairline, #e5e7eb);
+  border-radius: var(--radius-chrome, 5px);
+}
+
+#notes-panel .notes-panel-add {
+  background: #f3f4f6;
+  border-radius: var(--radius-chrome, 5px);
+}

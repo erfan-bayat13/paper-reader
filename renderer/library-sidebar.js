@@ -471,6 +471,17 @@
       var emptyCopy = doc.createElement('p');
       emptyCopy.className = 'library-sidebar-empty-copy';
       emptyCopy.textContent = 'Import a PDF to add it to this library.';
+      var emptyMark = doc.createElement('div');
+      emptyMark.className = 'library-sidebar-empty-mark';
+      emptyMark.setAttribute('aria-hidden', 'true');
+      emptyMark.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M5 4.5h9.5A2.5 2.5 0 0 1 17 7v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5z"/>' +
+        '<path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H17"/>' +
+        '<path d="M8.5 8h5"/>' +
+        '<path d="M8.5 11h3.5"/>' +
+        '</svg>';
+      emptyItem.appendChild(emptyMark);
       emptyItem.appendChild(emptyTitle);
       emptyItem.appendChild(emptyCopy);
       list.appendChild(emptyItem);

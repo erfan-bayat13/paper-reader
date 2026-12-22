@@ -223,6 +223,25 @@
   text-align: center;
 }
 
+#library-sidebar .library-sidebar-empty-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 14px;
+  border: 1px solid var(--hairline, #e5e7eb);
+  border-radius: var(--radius-chrome, 5px);
+  background: #ffffff;
+  color: var(--text-muted, #9ca3af);
+}
+
+#library-sidebar .library-sidebar-empty-mark svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
 #library-sidebar .library-sidebar-empty-title {
   margin: 0 0 6px;
   color: var(--text-primary, #1d1d1f);
