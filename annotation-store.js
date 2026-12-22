@@ -16,6 +16,7 @@ function emptyState() {
     version: STORE_VERSION,
     notes: [],
     highlights: [],
+    comments: [],
   };
 }
 
@@ -106,6 +107,25 @@ function normalizeHighlight(raw) {
   return highlight;
 }
 
+function normalizeComment(raw) {
+  if (!isPlainObject(raw)) {
+    return null;
+  }
+  const id = asId(raw.id);
+  const highlightId = asId(raw.highlightId);
+  const body = asString(raw.body, MAX_NOTE_LENGTH).trim();
+  if (!id || !highlightId || !body) {
+    return null;
+  }
+  return {
+    id,
+    highlightId,
+    paperId: asPaperId(raw.paperId),
+    body,
+    createdAt: asIsoDate(raw.createdAt),
+  };
+}
+
 function uniqueById(items) {
   const seen = new Set();
   const result = [];
@@ -127,12 +147,14 @@ function normalizeState(raw) {
 
   const notes = Array.isArray(raw.notes) ? raw.notes : [];
   const highlights = Array.isArray(raw.highlights) ? raw.highlights : [];
+  const comments = Array.isArray(raw.comments) ? raw.comments : [];
 
   state.notes = uniqueById(notes.map(normalizeNote).filter(Boolean)).slice(0, MAX_ITEMS);
   state.highlights = uniqueById(highlights.map(normalizeHighlight).filter(Boolean)).slice(
     0,
     MAX_ITEMS
   );
+  state.comments = uniqueById(comments.map(normalizeComment).filter(Boolean)).slice(0, MAX_ITEMS);
   return state;
 }
 

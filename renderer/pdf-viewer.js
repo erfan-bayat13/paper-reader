@@ -279,8 +279,14 @@
     main.appendChild(results);
     main.appendChild(pages);
 
+    var commentsHost = doc.createElement('aside');
+    commentsHost.id = 'pdf-comment-margin';
+    commentsHost.className = 'pdf-comment-margin';
+    commentsHost.setAttribute('aria-label', 'Comments');
+
     body.appendChild(outlineHost);
     body.appendChild(main);
+    body.appendChild(commentsHost);
     viewer.appendChild(body);
   }
 
@@ -295,6 +301,9 @@
     bindZoomControls(viewer);
     if (global.PaperHighlights && typeof global.PaperHighlights.mount === 'function') {
       global.PaperHighlights.mount();
+    }
+    if (global.PassageComments && typeof global.PassageComments.mount === 'function') {
+      global.PassageComments.mount();
     }
     syncZoomUi(viewer);
     syncPageUi(viewer);
@@ -1481,6 +1490,16 @@
     },
     goToPage: goToPage,
     goToDestination: goToDestination,
+    getSelection: selectionOffsets,
+    getHighlight: function (highlightId) {
+      var annotations = global.AnnotationStorage;
+      if (!annotations || !highlightId) return null;
+      var highlights = annotations.getState().highlights || [];
+      for (var i = 0; i < highlights.length; i += 1) {
+        if (highlights[i].id === highlightId) return highlights[i];
+      }
+      return null;
+    },
     highlightSelection: function (color) {
       var selected = selectionOffsets();
       var annotations = global.AnnotationStorage;

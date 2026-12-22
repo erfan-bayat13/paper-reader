@@ -85,6 +85,15 @@
   min-height: 0;
 }
 
+#pdf-viewer .pdf-comment-margin {
+  flex: 0 0 220px;
+  min-width: 180px;
+  overflow: auto;
+  padding: 12px 12px 16px;
+  border-left: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
+  background: #f7f7f8;
+}
+
 #pdf-viewer .pdf-search {
   display: flex;
   align-items: center;

@@ -18,6 +18,7 @@
       version: 1,
       notes: [],
       highlights: [],
+      comments: [],
     };
   }
 
@@ -66,6 +67,7 @@
         version: 1,
         notes: Array.isArray(parsed.notes) ? parsed.notes : [],
         highlights: Array.isArray(parsed.highlights) ? parsed.highlights : [],
+        comments: Array.isArray(parsed.comments) ? parsed.comments : [],
       };
     } catch (_error) {
       return emptyState();
@@ -104,6 +106,7 @@
                 version: 1,
                 notes: saved.notes,
                 highlights: saved.highlights,
+                comments: Array.isArray(saved.comments) ? saved.comments : [],
               };
             }
             return getState();
@@ -135,6 +138,7 @@
           version: 1,
           notes: loaded && Array.isArray(loaded.notes) ? loaded.notes : [],
           highlights: loaded && Array.isArray(loaded.highlights) ? loaded.highlights : [],
+          comments: loaded && Array.isArray(loaded.comments) ? loaded.comments : [],
         };
         notify();
         return getState();
@@ -265,6 +269,43 @@
     state.highlights = state.highlights.filter(function (highlight) {
       return highlight.id !== id;
     });
+    state.comments = (state.comments || []).filter(function (comment) {
+      return comment.highlightId !== id;
+    });
+    notify();
+    return persist();
+  }
+
+  function addComment(input) {
+    var highlightId = input && typeof input.highlightId === 'string' ? input.highlightId.trim() : '';
+    var body = input && typeof input.body === 'string' ? input.body.trim() : '';
+    var highlight = (state.highlights || []).filter(function (item) {
+      return item.id === highlightId;
+    })[0];
+    if (!highlightId || !highlight) {
+      return Promise.reject(new Error('Comment requires a highlight'));
+    }
+    if (!body) {
+      return Promise.reject(new Error('Comment text is required'));
+    }
+    var comment = {
+      id: createId('cmt'),
+      highlightId: highlightId,
+      paperId: paperIdOf((input && input.paperId) || highlight.paperId),
+      body: body,
+      createdAt: nowIso(),
+    };
+    state.comments = (state.comments || []).concat([comment]);
+    notify();
+    return persist().then(function () {
+      return clone(comment);
+    });
+  }
+
+  function removeComment(id) {
+    state.comments = (state.comments || []).filter(function (comment) {
+      return comment.id !== id;
+    });
     notify();
     return persist();
   }
@@ -280,6 +321,8 @@
     addHighlight: addHighlight,
     updateHighlight: updateHighlight,
     removeHighlight: removeHighlight,
+    addComment: addComment,
+    removeComment: removeComment,
     defaultPaperId: DEFAULT_PAPER_ID,
     localStorageKey: LOCAL_STORAGE_KEY,
   };
