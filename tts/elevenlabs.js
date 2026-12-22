@@ -114,7 +114,7 @@ async function synthesizeSpeechWithTimestamps(options) {
 
   if (!apiKey) {
     throw makeError(
-      'ElevenLabs API key is not configured. Enter a key in the listening panel.',
+      'ElevenLabs API key is not configured. Add a key in Settings.',
       'ELEVENLABS_KEY_MISSING'
     );
   }

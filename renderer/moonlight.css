@@ -21,7 +21,7 @@ body.search-open #pdf-viewer .pdf-viewer-toolbar {
   width: 268px;
   min-height: 0;
   padding: 10px;
-  background: #fff;
+  background: var(--bg-surface);
   border: 1px solid var(--hairline);
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(28, 28, 26, 0.08);
@@ -86,7 +86,7 @@ body.search-open #pdf-viewer .pdf-search {
 }
 
 #pdf-comment-margin .passage-comment-margin-card.is-active {
-  border-left-color: #c4a15a;
+  border-left-color: var(--accent);
   box-shadow: none;
 }
 

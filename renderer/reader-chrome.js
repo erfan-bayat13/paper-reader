@@ -7,7 +7,21 @@
     return document.body.classList.contains('library-open');
   }
 
+  function settingsOpen() {
+    return document.body.classList.contains('settings-open');
+  }
+
+  function setSettingsOpen(open) {
+    document.body.classList.toggle('settings-open', open);
+    var panel = document.getElementById('settings-panel');
+    var toggle = document.getElementById('settings-toggle');
+    if (panel) panel.hidden = !open;
+    if (toggle) toggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) setLibraryOpen(false);
+  }
+
   function setLibraryOpen(open) {
+    if (open) setSettingsOpen(false);
     document.body.classList.toggle('library-open', open);
     document.body.classList.toggle('library-closed', !open);
     var sidebar = document.getElementById('library-sidebar');
@@ -76,6 +90,14 @@
       });
     }
     setLibraryOpen(false);
+    setSettingsOpen(false);
+
+    var settingsToggle = document.getElementById('settings-toggle');
+    if (settingsToggle) {
+      settingsToggle.addEventListener('click', function () {
+        setSettingsOpen(!settingsOpen());
+      });
+    }
 
     ['rail-library', 'rail-folders'].forEach(function (id) {
       var button = document.getElementById(id);
@@ -103,6 +125,9 @@
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && document.body.classList.contains('tools-open')) {
         setToolsOpen(false);
+      }
+      if (event.key === 'Escape' && settingsOpen()) {
+        setSettingsOpen(false);
       }
     });
 
@@ -173,6 +198,7 @@
 
   global.ReaderChrome = {
     setLibraryOpen: setLibraryOpen,
+    setSettingsOpen: setSettingsOpen,
     ttsSource: function () {
       return sourceFor(currentPaper());
     },

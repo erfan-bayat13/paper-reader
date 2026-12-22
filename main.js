@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -14,9 +14,10 @@ const externalTts = require('./tts/external');
 const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
 const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
 const { askPaper } = require('./lib/paper-chat');
+const { catalog } = require('./lib/providers');
 const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
 
-const WINDOW_BACKGROUND = '#f7f7f5';
+const WINDOW_BACKGROUND = '#f3f4f7';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
@@ -37,9 +38,34 @@ function getAnnotationStore() {
   return annotationStore;
 }
 
+function keyCrypto() {
+  async function assertSecureStorage() {
+    const available = await safeStorage.isAsyncEncryptionAvailable();
+    const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : '';
+    if (!available || backend === 'basic_text') {
+      const error = new Error('Secure key storage is unavailable on this computer.');
+      error.code = 'SECURE_STORAGE_UNAVAILABLE';
+      throw error;
+    }
+  }
+
+  return {
+    encrypt: async function (plain) {
+      await assertSecureStorage();
+      const encrypted = await safeStorage.encryptStringAsync(String(plain));
+      return Buffer.from(encrypted).toString('base64');
+    },
+    decrypt: async function (encoded) {
+      await assertSecureStorage();
+      const unlocked = await safeStorage.decryptStringAsync(Buffer.from(String(encoded), 'base64'));
+      return unlocked && unlocked.result != null ? unlocked.result : unlocked;
+    },
+  };
+}
+
 function getSecretStore() {
   if (!secretStore) {
-    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE));
+    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE), keyCrypto());
   }
   return secretStore;
 }
@@ -57,15 +83,22 @@ function audioPayload(result, text, engine, timing, words) {
   };
 }
 
+function speechSlot(secrets, provider) {
+  const slots = (secrets && secrets.tts && secrets.tts.providers) || {};
+  return slots[provider] || {};
+}
+
 async function synthesizeExternal(body) {
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
   const provider = String(body.provider || secrets.tts.provider || 'local');
+  const slot = speechSlot(secrets, provider);
   const text = String(body.text || '');
   if (provider === 'elevenlabs') {
-    const apiKey = secrets.tts.elevenlabsKey || elevenlabs.readApiKey();
+    const apiKey = slot.key || elevenlabs.readApiKey();
     const result = await elevenlabs.synthesizeSpeechWithTimestamps({
       text: text,
       apiKey: apiKey,
+      baseUrl: slot.endpoint || elevenlabs.DEFAULT_BASE_URL,
       voiceId: body.voiceId || elevenlabs.DEFAULT_VOICE_ID,
     });
     const aligned = timingsFromAlignment(text, result.alignment);
@@ -80,17 +113,18 @@ async function synthesizeExternal(body) {
   if (provider === 'openai') {
     const result = await externalTts.synthesizeOpenAiSpeech({
       text: text,
-      apiKey: secrets.tts.openaiKey,
-      voice: body.voice || secrets.tts.customVoice || 'alloy',
+      apiKey: slot.key,
+      url: slot.endpoint,
+      voice: body.voice || slot.voice || secrets.tts.customVoice || 'alloy',
     });
     return audioPayload(result, text, 'openai', 'estimated', estimateWordTimings(text, 0));
   }
   if (provider === 'custom') {
     const result = await externalTts.synthesizeCustomSpeech({
       text: text,
-      url: secrets.tts.customUrl,
-      apiKey: secrets.tts.customKey,
-      voice: body.voice || secrets.tts.customVoice,
+      url: slot.endpoint,
+      apiKey: slot.key,
+      voice: body.voice || slot.voice || secrets.tts.customVoice,
     });
     const words = Array.isArray(result.words) && result.words.length ? result.words : estimateWordTimings(text, 0);
     return audioPayload(result, text, 'custom', result.words && result.words.length ? 'native' : 'estimated', words);
@@ -577,29 +611,32 @@ ipcMain.handle('library:read-tts-text', (_event, id) => {
   return fs.readFileSync(textPath, 'utf8');
 });
 
-ipcMain.handle('providers:status', () => {
+ipcMain.handle('providers:status', async () => {
   return getSecretStore().publicStatus();
 });
 
-ipcMain.handle('providers:save', (_event, payload) => {
+ipcMain.handle('providers:catalog', () => {
+  return catalog();
+});
+
+ipcMain.handle('providers:save', async (_event, payload) => {
   return getSecretStore().save(payload);
 });
 
 ipcMain.handle('chat:ask', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
+  const provider = secrets.chat.provider;
+  const slot = (secrets.chat.providers && secrets.chat.providers[provider]) || {};
   try {
     const answer = await askPaper({
       question: body.question,
       paperText: body.paperText,
       history: body.history,
-      provider: secrets.chat.provider,
-      openaiKey: secrets.chat.openaiKey,
-      customUrl: secrets.chat.customUrl,
-      customKey: secrets.chat.customKey,
-      model: secrets.chat.model,
-      ollamaUrl: secrets.chat.ollamaUrl,
-      ollamaModel: secrets.chat.ollamaModel,
+      provider: provider,
+      apiKey: slot.key,
+      endpoint: slot.endpoint,
+      model: slot.model,
     });
     return { ok: true, answer: answer };
   } catch (error) {
@@ -612,7 +649,7 @@ ipcMain.handle('chat:ask', async (_event, payload) => {
 
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
   const provider = String(body.provider || secrets.tts.provider || 'local');
   if (provider !== 'local') {
     try {
