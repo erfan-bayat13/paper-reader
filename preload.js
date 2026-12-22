@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('paperReader', {
   },
   providers: {
     status: () => ipcRenderer.invoke('providers:status'),
+    catalog: () => ipcRenderer.invoke('providers:catalog'),
     save: (payload) => ipcRenderer.invoke('providers:save', payload),
   },
   chat: {

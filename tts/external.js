@@ -30,7 +30,7 @@ async function synthesizeOpenAiSpeech(options) {
   const url = String(opts.url || DEFAULT_OPENAI_URL).trim() || DEFAULT_OPENAI_URL;
 
   if (!apiKey) {
-    throw makeError('Enter an API key for this speech provider.', 'TTS_KEY_MISSING');
+    throw makeError('Add a speech API key in Settings.', 'TTS_KEY_MISSING');
   }
   if (!text) {
     throw makeError('Text is required.', 'TTS_TEXT_REQUIRED');
@@ -71,7 +71,7 @@ async function synthesizeCustomSpeech(options) {
   const opts = options || {};
   const url = String(opts.url || '').trim();
   if (!url) {
-    throw makeError('Enter a speech API URL.', 'TTS_URL_MISSING');
+    throw makeError('Add a speech endpoint in Settings.', 'TTS_URL_MISSING');
   }
   if (/\/audio\/speech\/?$/i.test(url) || /openai\.com/i.test(url)) {
     return synthesizeOpenAiSpeech(opts);

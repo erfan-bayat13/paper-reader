@@ -6,7 +6,7 @@
     { id: 'local', label: 'Local' },
     { id: 'elevenlabs', label: 'ElevenLabs' },
     { id: 'openai', label: 'OpenAI' },
-    { id: 'custom', label: 'Other' },
+    { id: 'custom', label: 'Custom' },
   ];
 
   var status = {
@@ -16,6 +16,8 @@
     customConfigured: false,
     customUrl: '',
     customVoice: '',
+    providers: {},
+    active: { configured: true },
   };
 
   function api() {
@@ -31,63 +33,45 @@
     if (node) node.textContent = text || '';
   }
 
+  function providerReady() {
+    if (status.provider === 'local') return true;
+    var slot = status.providers && status.providers[status.provider];
+    if (status.provider === 'elevenlabs' || status.provider === 'openai') {
+      return Boolean(slot && slot.hasKey) || Boolean(status[status.provider + 'Configured']);
+    }
+    return Boolean(slot && slot.endpoint) || Boolean(status.customConfigured);
+  }
+
   function render() {
     var root = host();
     if (!root) return;
     root.querySelectorAll('[data-tts-provider]').forEach(function (button) {
       button.setAttribute('aria-pressed', button.getAttribute('data-tts-provider') === status.provider ? 'true' : 'false');
     });
-    var fields = root.querySelector('[data-external-tts-fields]');
-    if (fields) fields.hidden = status.provider === 'local';
-    var key = root.querySelector('[data-tts-key]');
-    var url = root.querySelector('[data-tts-url]');
-    var voice = root.querySelector('[data-tts-custom-voice]');
-    if (url) url.hidden = status.provider !== 'custom';
-    if (voice) voice.hidden = status.provider !== 'custom';
-    if (key) {
-      key.hidden = status.provider === 'local';
-      key.placeholder =
-        status.provider === 'elevenlabs' && status.elevenlabsConfigured
-          ? 'Key saved locally'
-          : status.provider === 'openai' && status.openaiConfigured
-            ? 'Key saved locally'
-            : 'API key';
-    }
-    if (url && status.customUrl) url.value = status.customUrl;
-    if (voice && status.customVoice) voice.value = status.customVoice;
     if (status.provider === 'local') {
       setNote('Local voices stay available.');
-    } else if (status.provider === 'elevenlabs') {
-      setNote(status.elevenlabsConfigured ? 'ElevenLabs key saved on this computer.' : 'Enter your ElevenLabs key.');
-    } else if (status.provider === 'openai') {
-      setNote(status.openaiConfigured ? 'OpenAI key saved on this computer.' : 'Enter your OpenAI key.');
+    } else if (providerReady()) {
+      setNote('Keys and endpoints are in Settings.');
     } else {
-      setNote(status.customConfigured ? 'Custom speech URL saved on this computer.' : 'Enter a speech API URL and key.');
+      setNote('Add this speech key in Settings.');
     }
   }
 
-  function saveFromForm() {
-    var root = host();
+  function saveProvider() {
     var bridge = api();
-    if (!root || !bridge) return Promise.resolve(status);
-    var key = (root.querySelector('[data-tts-key]') || {}).value || '';
-    var url = (root.querySelector('[data-tts-url]') || {}).value || '';
-    var voice = (root.querySelector('[data-tts-custom-voice]') || {}).value || '';
-    var payload = { tts: { provider: status.provider } };
-    if (status.provider === 'elevenlabs' && key) payload.tts.elevenlabsKey = key;
-    if (status.provider === 'openai' && key) payload.tts.openaiKey = key;
-    if (status.provider === 'custom') {
-      if (key) payload.tts.customKey = key;
-      payload.tts.customUrl = url;
-      payload.tts.customVoice = voice;
-    }
-    return bridge.save(payload).then(function (next) {
+    if (!bridge) return Promise.resolve(status);
+    return bridge.save({ tts: { provider: status.provider } }).then(function (next) {
       status = (next && next.tts) || status;
-      if (root.querySelector('[data-tts-key]')) root.querySelector('[data-tts-key]').value = '';
       render();
       global.document.dispatchEvent(new CustomEvent('paper-reader:tts-provider', { detail: status }));
+      global.document.dispatchEvent(new CustomEvent('paper-reader:providers', { detail: next }));
       return status;
     });
+  }
+
+  function applyStatus(next) {
+    status = (next && next.tts) || status;
+    render();
   }
 
   function mount() {
@@ -109,60 +93,31 @@
       button.addEventListener('click', function () {
         status.provider = provider.id;
         render();
-        saveFromForm();
+        saveProvider();
       });
       choices.appendChild(button);
     });
-    var fields = doc.createElement('div');
-    fields.className = 'reader-slot-fields';
-    fields.setAttribute('data-external-tts-fields', '');
-    var url = doc.createElement('input');
-    url.type = 'url';
-    url.setAttribute('data-tts-url', '');
-    url.placeholder = 'Speech API URL';
-    url.setAttribute('aria-label', 'Speech API URL');
-    var key = doc.createElement('input');
-    key.type = 'password';
-    key.setAttribute('data-tts-key', '');
-    key.placeholder = 'API key';
-    key.setAttribute('aria-label', 'Speech API key');
-    key.autocomplete = 'off';
-    var voice = doc.createElement('input');
-    voice.type = 'text';
-    voice.setAttribute('data-tts-custom-voice', '');
-    voice.placeholder = 'Voice';
-    voice.setAttribute('aria-label', 'Speech voice');
-    function saveOnCommit(field) {
-      field.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') saveFromForm();
-      });
-      field.addEventListener('change', saveFromForm);
-    }
-    saveOnCommit(url);
-    saveOnCommit(key);
-    saveOnCommit(voice);
-    fields.appendChild(url);
-    fields.appendChild(key);
-    fields.appendChild(voice);
     var note = doc.createElement('p');
     note.className = 'reader-slot-note';
     note.setAttribute('data-external-tts-note', '');
     root.appendChild(label);
     root.appendChild(choices);
-    root.appendChild(fields);
     root.appendChild(note);
 
     var bridge = api();
     if (bridge && typeof bridge.status === 'function') {
       bridge.status().then(function (next) {
-        status = (next && next.tts) || status;
-        render();
+        applyStatus(next);
       }).catch(function () {
         render();
       });
     } else {
       render();
     }
+
+    doc.addEventListener('paper-reader:providers', function (event) {
+      applyStatus(event.detail);
+    });
   }
 
   global.ExternalTts = {

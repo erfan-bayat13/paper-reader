@@ -53,7 +53,7 @@ body {
 
 .titlebar {
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: auto auto auto 1fr;
   align-items: center;
   gap: 12px;
   height: var(--titlebar-height);
@@ -63,7 +63,8 @@ body {
 }
 
 .traffic-lights,
-.library-toggle {
+.library-toggle,
+.settings-toggle {
   -webkit-app-region: no-drag;
 }
 
@@ -98,10 +99,41 @@ body.window-focused .traffic-light.maximize { background: var(--traffic-maximize
   cursor: pointer;
 }
 
-.library-toggle[aria-pressed="true"] {
+.library-toggle[aria-pressed="true"],
+.settings-toggle[aria-pressed="true"] {
   background: #1c1c1a;
   border-color: #1c1c1a;
   color: #fff;
+}
+
+.settings-toggle {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+body.settings-open .workspace {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
+body.settings-open #library-sidebar,
+body.settings-open #pdf-viewer,
+body.settings-open #reader-sidebar {
+  display: none;
+}
+
+body.settings-open #settings-panel {
+  display: block;
+}
+
+#settings-panel[hidden] {
+  display: none;
 }
 
 .titlebar-title {
