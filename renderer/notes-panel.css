@@ -100,7 +100,7 @@
   padding: 8px 10px 7px;
   border: 0;
   border-radius: 12px 12px 12px 4px;
-  background: var(--bg-surface, #fffaf6);
+  background: var(--bg-surface, #f8f9fc);
 }
 
 #notes-panel .notes-panel-item-body {
@@ -150,7 +150,7 @@
   padding: 8px 10px;
   border: 1px solid var(--hairline, #e4e2db);
   border-radius: 12px;
-  background: var(--bg-surface, #fffaf6);
+  background: var(--bg-surface, #f8f9fc);
   color: var(--text-primary, #1c1c1a);
   font: inherit;
   line-height: 1.4;
@@ -166,7 +166,7 @@
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
-  background: var(--accent, #e25b45);
+  background: var(--accent, #7b71c4);
   color: #fff;
   font: inherit;
   font-size: 12px;

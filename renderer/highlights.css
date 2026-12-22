@@ -35,14 +35,14 @@
 
 .highlight-swatch.is-selected,
 .highlight-custom.is-selected {
-  outline: 2px solid rgba(226, 91, 69, 0.7);
+  outline: 2px solid rgba(123, 113, 196, 0.7);
   outline-offset: 2px;
 }
 
 .highlight-swatch:focus-visible,
 .highlight-custom:focus-within,
 .highlight-clear:focus-visible {
-  outline: 2px solid rgba(226, 91, 69, 0.55);
+  outline: 2px solid rgba(123, 113, 196, 0.55);
   outline-offset: 2px;
 }
 
@@ -93,7 +93,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  background: var(--bg-surface, #fffaf6);
+  background: var(--bg-surface, #f8f9fc);
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 999px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
