@@ -33,6 +33,8 @@
     openPaper: null,
     openingLibrary: false,
     annotationWatch: false,
+    outline: [],
+    currentPage: 1,
   };
 
   function resolveViewer(target) {
@@ -95,7 +97,59 @@
     highlightButton.addEventListener('click', saveSelectionHighlight);
     toolbar.appendChild(highlightButton);
 
+    var outlineToggle = doc.createElement('button');
+    outlineToggle.type = 'button';
+    outlineToggle.className = 'pdf-viewer-outline-toggle';
+    outlineToggle.setAttribute('aria-pressed', 'true');
+    outlineToggle.setAttribute('aria-controls', 'pdf-outline');
+    outlineToggle.textContent = 'Outline';
+    outlineToggle.addEventListener('click', function () {
+      var viewer = state.viewer || resolveViewer();
+      if (!viewer) return;
+      var open = viewer.classList.toggle('pdf-viewer-outline-collapsed') === false;
+      outlineToggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+      emitViewer('pdf-viewer:outlinetoggle', { open: open });
+    });
+    toolbar.appendChild(outlineToggle);
+
     return toolbar;
+  }
+
+  function emitViewer(name, detail) {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer) return;
+    viewer.dispatchEvent(new CustomEvent(name, { detail: detail || {} }));
+  }
+
+  function attachOutlineHost(viewer, pages) {
+    var doc = viewer.ownerDocument;
+    var body = doc.createElement('div');
+    body.className = 'pdf-viewer-body';
+    var outlineHost = doc.createElement('aside');
+    outlineHost.id = 'pdf-outline';
+    outlineHost.className = 'pdf-outline-host';
+    outlineHost.setAttribute('aria-label', 'Outline');
+    body.appendChild(outlineHost);
+    body.appendChild(pages);
+    viewer.appendChild(body);
+  }
+
+  function finishDocumentRender(viewer) {
+    state.lastWidth = availablePageWidth(viewer);
+    updatePageStatus(viewer);
+    viewer.dataset.pdfReady = 'true';
+    viewer.dataset.pageCount = String(state.pdf ? state.pdf.numPages : 0);
+    bindHighlightSelection(viewer);
+    applyStoredHighlights();
+    var pdf = state.pdf;
+    if (!pdf) return Promise.resolve();
+    return pdf.getOutline().then(function (outline) {
+      state.outline = outline || [];
+      emitViewer('pdf-viewer:documentloaded', {
+        numPages: pdf.numPages,
+        outline: state.outline,
+      });
+    });
   }
 
   function renderMessage(viewer, kind, titleText, copyText) {
@@ -271,6 +325,11 @@
     if (!pages) return;
     pages.addEventListener('scroll', function () {
       updatePageStatus(viewer);
+      var status = viewer.querySelector('[data-role="page-status"]');
+      var label = status ? status.textContent : '';
+      var pageNumber = parseInt(label, 10) || 1;
+      state.currentPage = pageNumber;
+      emitViewer('pdf-viewer:pagechange', { pageNumber: pageNumber, fromJump: false });
     });
   }
 
@@ -292,7 +351,7 @@
         var pages = doc.createElement('div');
         pages.className = 'pdf-viewer-pages';
         pages.setAttribute('data-role', 'pages');
-        viewer.appendChild(pages);
+        attachOutlineHost(viewer, pages);
         bindPageScroll(viewer);
 
         var chain = Promise.resolve();
@@ -311,12 +370,7 @@
         }
         return chain.then(function () {
           if (token !== state.renderToken) return;
-          state.lastWidth = availablePageWidth(viewer);
-          updatePageStatus(viewer);
-          viewer.dataset.pdfReady = 'true';
-          viewer.dataset.pageCount = String(pdf.numPages);
-          bindHighlightSelection(viewer);
-          applyStoredHighlights();
+          return finishDocumentRender(viewer);
         });
       },
       function () {
@@ -334,7 +388,7 @@
     var pages = doc.createElement('div');
     pages.className = 'pdf-viewer-pages';
     pages.setAttribute('data-role', 'pages');
-    viewer.appendChild(pages);
+    attachOutlineHost(viewer, pages);
     bindPageScroll(viewer);
     var chain = Promise.resolve();
     var pageNumber;
@@ -352,12 +406,7 @@
     }
     return chain.then(function () {
       if (token !== state.renderToken) return;
-      state.lastWidth = availablePageWidth(viewer);
-      updatePageStatus(viewer);
-      viewer.dataset.pdfReady = 'true';
-      viewer.dataset.pageCount = String(pdf.numPages);
-      bindHighlightSelection(viewer);
-      applyStoredHighlights();
+      return finishDocumentRender(viewer);
     });
   }
 
@@ -378,6 +427,8 @@
       }
       state.pdf = null;
     }
+    state.outline = [];
+    emitViewer('pdf-viewer:documentclosed', {});
   }
 
   function revokeBlobUrl() {
@@ -504,6 +555,45 @@
     } else {
       global.addEventListener('resize', scheduleRerender);
     }
+  }
+
+  function goToPage(pageNumber) {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer || !state.pdf) return Promise.resolve(null);
+    var next = Math.min(state.pdf.numPages, Math.max(1, pageNumber | 0));
+    var pageEl = viewer.querySelector('.pdf-page[data-page-number="' + next + '"]');
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    if (pageEl && pages) {
+      pages.scrollTop = Math.max(0, pageEl.offsetTop - 12);
+    }
+    state.currentPage = next;
+    updatePageStatus(viewer);
+    emitViewer('pdf-viewer:pagechange', { pageNumber: next, fromJump: true });
+    return Promise.resolve({ pageNumber: next });
+  }
+
+  function resolveDestination(dest) {
+    var pdf = state.pdf;
+    if (!pdf || dest == null) return Promise.resolve(null);
+    if (typeof dest === 'string') {
+      return pdf.getDestination(dest);
+    }
+    return Promise.resolve(dest);
+  }
+
+  function goToDestination(dest) {
+    return resolveDestination(dest).then(function (explicit) {
+      if (!explicit || !explicit[0] || !state.pdf) return null;
+      var pagePromise =
+        typeof explicit[0] === 'number'
+          ? Promise.resolve(explicit[0] + 1)
+          : state.pdf.getPageIndex(explicit[0]).then(function (index) {
+              return index + 1;
+            });
+      return pagePromise.then(function (pageNumber) {
+        return goToPage(pageNumber);
+      });
+    });
   }
 
   function getWordSpans() {
@@ -692,6 +782,17 @@
     open: openPdf,
     getWordSpans: getWordSpans,
     currentPaperId: currentPaperId,
+    getDocument: function () {
+      return state.pdf;
+    },
+    getOutline: function () {
+      return (state.outline || []).slice();
+    },
+    getCurrentPage: function () {
+      return state.currentPage || 1;
+    },
+    goToPage: goToPage,
+    goToDestination: goToDestination,
     viewerId: VIEWER_ID,
     defaultSrc: DEFAULT_PDF_URL,
   };

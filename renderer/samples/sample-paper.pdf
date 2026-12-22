@@ -1,62 +1,315 @@
 %PDF-1.4
-% ASCII sample paper
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
-endobj
-2 0 obj
-<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
-endobj
-3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 5 0 R >> >> >>
-endobj
-4 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources << /Font << /F1 5 0 R >> >> >>
-endobj
-5 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>
 endobj
-6 0 obj
-<< /Length 196 >>
+2 0 obj
+<< /Length 692 >>
 stream
 BT
 /F1 18 Tf
 72 720 Td
-(Attention Is All You Need) Tj
+(Sparse Retrieval for Scientific Papers) Tj
+/F1 11 Tf
+/F1 11 Tf
 0 -28 Td
-(Ashish Vaswani and coauthors) Tj
-0 -28 Td
-(Sample page 1 for PDF rendering.) Tj
-0 -28 Td
-(Select a word such as Transformer.) Tj
+(A. Researcher, B. Scholar - Preprint, 2026) Tj
+/F1 13 Tf
+0 -36 Td
+(Abstract) Tj
+/F1 11 Tf
+0 -22 Td
+(We study section-level navigation in long scientific PDFs. Readers jump by outline) Tj
+0 -16 Td
+(bookmarks far more often than by page number. This fixture paper includes a nested) Tj
+0 -16 Td
+(table of contents so a reader can move from Abstract through Methods and Results) Tj
+0 -16 Td
+(without scrolling.) Tj
+/F1 11 Tf
+0 -22 Td
+(The document is intentionally short. Each major heading starts on its own page, and) Tj
+0 -16 Td
+(several sections carry child bookmarks that land mid-page.) Tj
+ET
+endstream
+endobj
+3 0 obj
+<< /Length 799 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+(1  Introduction) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+(Scientific reading is rarely linear. A researcher opens a paper, scans the outline,) Tj
+0 -16 Td
+(and jumps to the section that answers the current question. PDF bookmarks, also called) Tj
+0 -16 Td
+(the document outline, exist for that jump.) Tj
+/F1 13 Tf
+0 -36 Td
+(1.1 Problem) Tj
+/F1 11 Tf
+0 -22 Td
+(Without an outline panel, finding Methods in a twelve-page PDF means paging or) Tj
+0 -16 Td
+(scrolling. Nested bookmarks keep subsections one click away while preserving the) Tj
+0 -16 Td
+(parent section.) Tj
+/F1 13 Tf
+0 -36 Td
+(1.2 Contributions) Tj
+/F1 11 Tf
+0 -22 Td
+(This sample exists so the outline panel can be checked against a real PDF outline:) Tj
+0 -16 Td
+(nested items, named destinations, and page jumps.) Tj
+ET
+endstream
+endobj
+4 0 obj
+<< /Length 561 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+(2  Related Work) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+(Desktop readers such as Preview, Acrobat, and Firefox expose the PDF outline as a) Tj
+0 -16 Td
+(sidebar tree. Academic tools add the same tree because papers already ship structured) Tj
+0 -16 Td
+(bookmarks for Abstract, Methods, and References.) Tj
+/F1 11 Tf
+0 -22 Td
+(When a PDF has no outline, the reader should say so rather than invent headings. This) Tj
+0 -16 Td
+(fixture does include bookmarks, including two levels under Introduction, Method, and) Tj
+0 -16 Td
+(Experiments.) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Length 797 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+(3  Method) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+(The outline is stored in the PDF catalog as a linked list of items. Each item has a) Tj
+0 -16 Td
+(title and a destination. Destinations in this file use FitH so a jump aligns the) Tj
+0 -16 Td
+(heading with the top of the view.) Tj
+/F1 13 Tf
+0 -36 Td
+(3.1 Encoder) Tj
+/F1 11 Tf
+0 -22 Td
+(The encoder maps a section title to a destination. Parent items stay expanded by) Tj
+0 -16 Td
+(default when the child count is positive, matching common PDF outline flags.) Tj
+/F1 13 Tf
+0 -36 Td
+(3.2 Retriever) Tj
+/F1 11 Tf
+0 -22 Td
+(The retriever resolves a named destination to a page index, then scrolls that page) Tj
+0 -16 Td
+(into view. Child bookmarks on this page land at their heading, not at the top of the) Tj
+0 -16 Td
+(page.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Length 652 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+(4  Experiments) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+(We check three jumps: a top-level section, a nested subsection, and References on the) Tj
+0 -16 Td
+(last page. After each jump the matching outline row should read as current.) Tj
+/F1 13 Tf
+0 -36 Td
+(4.1 Setup) Tj
+/F1 11 Tf
+0 -22 Td
+(Open the fixture, leave the outline panel visible, and click bookmarks in non-linear) Tj
+0 -16 Td
+(order: Results, then Abstract, then Encoder.) Tj
+/F1 13 Tf
+0 -36 Td
+(4.2 Results) Tj
+/F1 11 Tf
+0 -22 Td
+(A correct panel shows the nested tree, reports page numbers, and moves the PDF view to) Tj
+0 -16 Td
+(the destination page and heading.) Tj
 ET
 endstream
 endobj
 7 0 obj
-<< /Length 144 >>
+<< /Length 293 >>
 stream
 BT
 /F1 18 Tf
 72 720 Td
-(Page 2) Tj
-0 -28 Td
-(The viewer should scroll to this page.) Tj
-0 -28 Td
-(PDF.js rendered this sample from text.) Tj
+(5  Conclusion) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+(An outline panel is the fastest way to move through a paper. The bookmarks in this) Tj
+0 -16 Td
+(file are ordinary PDF outline entries, so the same panel works for any bookmarked) Tj
+0 -16 Td
+(paper a reader opens.) Tj
 ET
 endstream
 endobj
+8 0 obj
+<< /Length 325 >>
+stream
+BT
+/F1 18 Tf
+72 720 Td
+(References) Tj
+/F1 11 Tf
+/F1 11 Tf
+0 -22 Td
+([1] Document management — Portable document format. Outline dictionaries and) Tj
+0 -16 Td
+(destination syntax.) Tj
+/F1 11 Tf
+0 -22 Td
+([2] PDF outline items. Titles, parent and child links, and FitH destinations used by) Tj
+0 -16 Td
+(this fixture.) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 2 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+11 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+12 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+13 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+14 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+15 0 obj
+<< /Type /Page /Parent 16 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+16 0 obj
+<< /Type /Pages /Kids [9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R] /Count 7 >>
+endobj
+17 0 obj
+<< /abstract [9 0 R /FitH 674] /intro [10 0 R /FitH 738] /intro-problem [10 0 R /FitH 648] /intro-contrib [10 0 R /FitH 558] /related [11 0 R /FitH 738] /method [12 0 R /FitH 738] /method-encoder [12 0 R /FitH 648] /method-retriever [12 0 R /FitH 574] /experiments [13 0 R /FitH 738] /exp-setup [13 0 R /FitH 664] /exp-results [13 0 R /FitH 590] /conclusion [14 0 R /FitH 738] /references [15 0 R /FitH 738] >>
+endobj
+18 0 obj
+<< /Type /Outlines /First 19 0 R /Last 25 0 R /Count 13 >>
+endobj
+19 0 obj
+<< /Title (Abstract) /Parent 18 0 R /Dest /abstract /Next 20 0 R >>
+endobj
+20 0 obj
+<< /Title (1  Introduction) /Parent 18 0 R /Dest /intro /Prev 19 0 R /Next 21 0 R /First 26 0 R /Last 27 0 R /Count 2 >>
+endobj
+21 0 obj
+<< /Title (2  Related Work) /Parent 18 0 R /Dest /related /Prev 20 0 R /Next 22 0 R >>
+endobj
+22 0 obj
+<< /Title (3  Method) /Parent 18 0 R /Dest /method /Prev 21 0 R /Next 23 0 R /First 28 0 R /Last 29 0 R /Count 2 >>
+endobj
+23 0 obj
+<< /Title (4  Experiments) /Parent 18 0 R /Dest /experiments /Prev 22 0 R /Next 24 0 R /First 30 0 R /Last 31 0 R /Count 2 >>
+endobj
+24 0 obj
+<< /Title (5  Conclusion) /Parent 18 0 R /Dest /conclusion /Prev 23 0 R /Next 25 0 R >>
+endobj
+25 0 obj
+<< /Title (References) /Parent 18 0 R /Dest /references /Prev 24 0 R >>
+endobj
+26 0 obj
+<< /Title (1.1  Problem) /Parent 20 0 R /Dest /intro-problem /Next 27 0 R >>
+endobj
+27 0 obj
+<< /Title (1.2  Contributions) /Parent 20 0 R /Dest /intro-contrib /Prev 26 0 R >>
+endobj
+28 0 obj
+<< /Title (3.1  Encoder) /Parent 22 0 R /Dest /method-encoder /Next 29 0 R >>
+endobj
+29 0 obj
+<< /Title (3.2  Retriever) /Parent 22 0 R /Dest /method-retriever /Prev 28 0 R >>
+endobj
+30 0 obj
+<< /Title (4.1  Setup) /Parent 23 0 R /Dest /exp-setup /Next 31 0 R >>
+endobj
+31 0 obj
+<< /Title (4.2  Results) /Parent 23 0 R /Dest /exp-results /Prev 30 0 R >>
+endobj
+32 0 obj
+<< /Type /Catalog /Pages 16 0 R /Outlines 18 0 R /PageMode /UseOutlines /Dests 17 0 R >>
+endobj
 xref
-0 8
+0 33
 0000000000 65535 f 
-0000000030 00000 n 
-0000000079 00000 n 
-0000000142 00000 n 
-0000000268 00000 n 
-0000000394 00000 n 
-0000000466 00000 n 
-0000000712 00000 n 
+0000000009 00000 n 
+0000000081 00000 n 
+0000000824 00000 n 
+0000001674 00000 n 
+0000002286 00000 n 
+0000003134 00000 n 
+0000003837 00000 n 
+0000004181 00000 n 
+0000004557 00000 n 
+0000004684 00000 n 
+0000004812 00000 n 
+0000004940 00000 n 
+0000005068 00000 n 
+0000005196 00000 n 
+0000005324 00000 n 
+0000005452 00000 n 
+0000005552 00000 n 
+0000005979 00000 n 
+0000006054 00000 n 
+0000006138 00000 n 
+0000006275 00000 n 
+0000006378 00000 n 
+0000006510 00000 n 
+0000006652 00000 n 
+0000006756 00000 n 
+0000006844 00000 n 
+0000006937 00000 n 
+0000007036 00000 n 
+0000007130 00000 n 
+0000007228 00000 n 
+0000007315 00000 n 
+0000007406 00000 n 
 trailer
-<< /Size 8 /Root 1 0 R >>
+<< /Size 33 /Root 32 0 R >>
 startxref
-906
+7511
 %%EOF

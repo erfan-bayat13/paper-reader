@@ -1,0 +1,167 @@
+/* PDF outline / bookmarks panel. Host is #pdf-outline inside the viewer. */
+
+#pdf-outline.outline-panel-root,
+#pdf-outline .outline-panel-root {
+  box-sizing: border-box;
+}
+
+#pdf-outline {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 228px;
+  width: 228px;
+  min-width: 0;
+  min-height: 0;
+  background: #f7f7f8;
+  border-right: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
+}
+
+#pdf-outline .outline-panel-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 12px 14px 8px;
+}
+
+#pdf-outline .outline-panel-heading {
+  margin: 0;
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#pdf-outline .outline-panel-tree,
+#pdf-outline .outline-panel-children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#pdf-outline .outline-panel-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow: auto;
+}
+
+#pdf-outline .outline-panel-children {
+  padding-left: 12px;
+}
+
+#pdf-outline .outline-panel-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+#pdf-outline .outline-panel-twisty {
+  flex: 0 0 18px;
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8e8e93;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#pdf-outline .outline-panel-twisty:disabled {
+  cursor: default;
+}
+
+#pdf-outline .outline-panel-link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 1px 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary, #1d1d1f);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#pdf-outline .outline-panel-link:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+#pdf-outline .outline-panel-link.is-active {
+  background: rgba(0, 122, 255, 0.12);
+}
+
+#pdf-outline .outline-panel-link.is-bold .outline-panel-title {
+  font-weight: 600;
+}
+
+#pdf-outline .outline-panel-link.is-italic .outline-panel-title {
+  font-style: italic;
+}
+
+#pdf-outline .outline-panel-link:disabled {
+  color: var(--text-secondary, #6e6e73);
+  cursor: default;
+}
+
+#pdf-outline .outline-panel-link:focus-visible,
+#pdf-outline .outline-panel-twisty:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.55);
+  outline-offset: 1px;
+}
+
+#pdf-outline .outline-panel-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#pdf-outline .outline-panel-page {
+  flex: 0 0 auto;
+  color: #8e8e93;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#pdf-outline .outline-panel-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 24px 16px 40px;
+  text-align: center;
+}
+
+#pdf-outline .outline-panel-empty-title {
+  margin: 0 0 6px;
+  color: var(--text-secondary, #6e6e73);
+  font-size: 13px;
+  font-weight: 510;
+}
+
+#pdf-outline .outline-panel-empty-copy {
+  margin: 0;
+  max-width: 180px;
+  color: #8e8e93;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  #pdf-outline {
+    flex-basis: 196px;
+    width: 196px;
+  }
+}
