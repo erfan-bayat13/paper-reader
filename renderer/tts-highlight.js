@@ -654,6 +654,7 @@
     var viewer = viewerEl();
     if (!viewer) return;
     attachToolbar(viewer);
+    attachOverlay(viewer);
     if (viewer.dataset.pdfReady === 'true') {
       var nodes = wordElements();
       if (nodes.length !== state.boundCount || (nodes[0] && nodes[0].dataset.ttsBound !== '1')) {

@@ -111,3 +111,35 @@
 #pdf-viewer .textLayer .pdf-word.is-active {
   background: rgba(255, 204, 0, 0.48);
 }
+
+#pdf-viewer .tts-transport {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#pdf-viewer .tts-transport button {
+  pointer-events: auto;
+  height: 34px;
+  min-width: 58px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(28, 28, 26, 0.42);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+#pdf-viewer .tts-transport button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
