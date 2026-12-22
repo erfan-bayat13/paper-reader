@@ -142,6 +142,27 @@
   transform: none;
 }
 
+#pdf-viewer .pdf-viewer-highlight-button {
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-primary, #1d1d1f);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#pdf-viewer .pdf-viewer-highlight-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#pdf-viewer .textLayer .pdf-word.is-highlighted {
+  background: #f8e7a0;
+  border-radius: 2px;
+}
+
 #pdf-viewer .textLayer ::selection {
   background: rgba(0, 122, 255, 0.28);
 }

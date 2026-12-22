@@ -5,12 +5,26 @@ const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
+const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 
 const WINDOW_BACKGROUND = '#f5f5f7';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
+/** @type {ReturnType<typeof createAnnotationStore> | null} */
+let annotationStore = null;
+
+if (process.env.PAPER_READER_USER_DATA) {
+  app.setPath('userData', path.resolve(process.env.PAPER_READER_USER_DATA));
+}
+
+function getAnnotationStore() {
+  if (!annotationStore) {
+    annotationStore = createAnnotationStore(path.join(app.getPath('userData'), FILE_NAME));
+  }
+  return annotationStore;
+}
 /** @type {import('child_process').ChildProcessWithoutNullStreams | null} */
 let ttsWorker = null;
 let ttsBuffer = '';
@@ -327,6 +341,14 @@ ipcMain.handle('tts:status', async () => {
   }
 });
 
+ipcMain.handle('annotations:load', () => {
+  return getAnnotationStore().load();
+});
+
+ipcMain.handle('annotations:save', (_event, payload) => {
+  return getAnnotationStore().save(payload);
+});
+
 ipcMain.handle('library:list', () => {
   return readIndex().map(publicPaper);
 });
@@ -395,6 +417,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
 });
 
 app.whenReady().then(() => {
+  getAnnotationStore();
   ensureLibraryDir();
   createWindow();
 

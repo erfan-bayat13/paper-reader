@@ -28,4 +28,8 @@ contextBridge.exposeInMainWorld('paperReader', {
     importBytes: (payload) => ipcRenderer.invoke('library:import-bytes', payload),
     readPdf: (id) => ipcRenderer.invoke('library:read-pdf', id),
   },
+  annotations: {
+    load: () => ipcRenderer.invoke('annotations:load'),
+    save: (payload) => ipcRenderer.invoke('annotations:save', payload),
+  },
 });

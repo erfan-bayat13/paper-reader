@@ -31,6 +31,8 @@
     lastWidth: 0,
     blobUrl: null,
     openPaper: null,
+    openingLibrary: false,
+    annotationWatch: false,
   };
 
   function resolveViewer(target) {
@@ -84,6 +86,14 @@
     status.setAttribute('data-role', 'page-status');
     status.textContent = pageLabel || '';
     toolbar.appendChild(status);
+
+    var highlightButton = doc.createElement('button');
+    highlightButton.type = 'button';
+    highlightButton.className = 'pdf-viewer-highlight-button';
+    highlightButton.textContent = 'Highlight';
+    highlightButton.disabled = true;
+    highlightButton.addEventListener('click', saveSelectionHighlight);
+    toolbar.appendChild(highlightButton);
 
     return toolbar;
   }
@@ -305,6 +315,8 @@
           updatePageStatus(viewer);
           viewer.dataset.pdfReady = 'true';
           viewer.dataset.pageCount = String(pdf.numPages);
+          bindHighlightSelection(viewer);
+          applyStoredHighlights();
         });
       },
       function () {
@@ -344,6 +356,8 @@
       updatePageStatus(viewer);
       viewer.dataset.pdfReady = 'true';
       viewer.dataset.pageCount = String(pdf.numPages);
+      bindHighlightSelection(viewer);
+      applyStoredHighlights();
     });
   }
 
@@ -383,13 +397,18 @@
       return Promise.resolve(viewer);
     }
     state.openPaper = paper;
+    state.openingLibrary = true;
     return api.readPdf(paper.id).then(function (data) {
       var bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data || []);
       var blob = new Blob([bytes], { type: 'application/pdf' });
       revokeBlobUrl();
       state.blobUrl = global.URL.createObjectURL(blob);
       return openPdf(state.blobUrl);
+    }).then(function (viewer) {
+      state.openingLibrary = false;
+      return viewer;
     }).catch(function (err) {
+      state.openingLibrary = false;
       var viewer = state.viewer || resolveViewer();
       if (viewer) {
         renderMessage(
@@ -421,6 +440,9 @@
       state.openPaper = null;
       renderPlaceholder(viewer);
       return Promise.resolve(viewer);
+    }
+    if (!state.openingLibrary) {
+      state.openPaper = null;
     }
 
     renderMessage(viewer, 'status', 'Opening paper', 'Rendering the PDF…');
@@ -490,6 +512,156 @@
     return Array.prototype.slice.call(viewer.querySelectorAll('.pdf-word'));
   }
 
+  function currentPaperId() {
+    return state.openPaper && state.openPaper.id ? state.openPaper.id : 'default';
+  }
+
+  function joinedWordText(spans) {
+    return spans
+      .map(function (span) {
+        return span.textContent || '';
+      })
+      .join(' ');
+  }
+
+  function selectionOffsets() {
+    var selection = global.getSelection && global.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      return null;
+    }
+    var range = selection.getRangeAt(0);
+    var spans = getWordSpans();
+    var selected = spans.filter(function (span) {
+      return range.intersectsNode(span);
+    });
+    if (!selected.length) {
+      return null;
+    }
+    var text = selected
+      .map(function (span) {
+        return span.textContent || '';
+      })
+      .join(' ');
+    if (!text.trim()) {
+      return null;
+    }
+    var start = 0;
+    for (var i = 0; i < spans.length; i += 1) {
+      if (spans[i] === selected[0]) {
+        break;
+      }
+      start += (spans[i].textContent || '').length + 1;
+    }
+    return {
+      text: text,
+      start: start,
+      end: start + text.length,
+    };
+  }
+
+  function syncHighlightButton() {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer) return;
+    var button = viewer.querySelector('.pdf-viewer-highlight-button');
+    if (button) {
+      button.disabled = !selectionOffsets();
+    }
+  }
+
+  function bindHighlightSelection(viewer) {
+    if (!viewer || viewer.getAttribute('data-highlight-bound') === 'true') {
+      syncHighlightButton();
+      return;
+    }
+    viewer.setAttribute('data-highlight-bound', 'true');
+    viewer.addEventListener('mouseup', syncHighlightButton);
+    viewer.addEventListener('keyup', syncHighlightButton);
+    viewer.ownerDocument.addEventListener('selectionchange', syncHighlightButton);
+  }
+
+  function saveSelectionHighlight() {
+    var selected = selectionOffsets();
+    var store = global.AnnotationStorage;
+    if (!selected || !store) {
+      return;
+    }
+    store
+      .addHighlight({
+        paperId: currentPaperId(),
+        text: selected.text,
+        start: selected.start,
+        end: selected.end,
+        color: 'yellow',
+      })
+      .then(function () {
+        var selection = global.getSelection && global.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+        }
+        syncHighlightButton();
+      });
+  }
+
+  function applyStoredHighlights() {
+    var spans = getWordSpans();
+    spans.forEach(function (span) {
+      span.classList.remove('is-highlighted');
+      span.removeAttribute('data-highlight-id');
+    });
+    var store = global.AnnotationStorage;
+    if (!store || !spans.length) {
+      return;
+    }
+    var paperId = currentPaperId();
+    var joined = joinedWordText(spans);
+    var offsets = [];
+    var cursor = 0;
+    spans.forEach(function (span) {
+      var length = (span.textContent || '').length;
+      offsets.push({ start: cursor, end: cursor + length });
+      cursor += length + 1;
+    });
+
+    (store.getState().highlights || []).forEach(function (highlight) {
+      if ((highlight.paperId || 'default') !== paperId) {
+        return;
+      }
+      var start = highlight.start;
+      var end = highlight.end;
+      if (
+        typeof start !== 'number' ||
+        typeof end !== 'number' ||
+        joined.slice(start, end) !== highlight.text
+      ) {
+        start = joined.indexOf(highlight.text);
+        end = start === -1 ? -1 : start + highlight.text.length;
+      }
+      if (start < 0 || end <= start) {
+        return;
+      }
+      spans.forEach(function (span, index) {
+        if (offsets[index].start < end && start < offsets[index].end) {
+          span.classList.add('is-highlighted');
+          span.dataset.highlightId = highlight.id;
+        }
+      });
+    });
+  }
+
+  function watchAnnotationStore() {
+    var store = global.AnnotationStorage;
+    if (!store || state.annotationWatch) {
+      return;
+    }
+    state.annotationWatch = true;
+    store.subscribe(function () {
+      applyStoredHighlights();
+    });
+    store.ready().then(function () {
+      applyStoredHighlights();
+    });
+  }
+
   function mountPdfViewer(target, options) {
     var viewer = resolveViewer(target);
     if (!viewer) return null;
@@ -497,6 +669,8 @@
     state.viewer = viewer;
     viewer.classList.add(ROOT_CLASS);
     watchResize(viewer);
+    watchAnnotationStore();
+    bindHighlightSelection(viewer);
 
     var opts = options || {};
     var source =
@@ -517,6 +691,7 @@
     mount: mountPdfViewer,
     open: openPdf,
     getWordSpans: getWordSpans,
+    currentPaperId: currentPaperId,
     viewerId: VIEWER_ID,
     defaultSrc: DEFAULT_PDF_URL,
   };
