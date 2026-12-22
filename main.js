@@ -17,7 +17,7 @@ const { askPaper } = require('./lib/paper-chat');
 const { catalog } = require('./lib/providers');
 const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
 
-const WINDOW_BACKGROUND = '#fff4ea';
+const WINDOW_BACKGROUND = '#f3f4f7';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
