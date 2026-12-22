@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('paperReader', {
     status: () => ipcRenderer.invoke('providers:status'),
     save: (payload) => ipcRenderer.invoke('providers:save', payload),
   },
+  chat: {
+    ask: (payload) => ipcRenderer.invoke('chat:ask', payload),
+  },
   library: {
     list: () => ipcRenderer.invoke('library:list'),
     importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),

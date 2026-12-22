@@ -13,6 +13,7 @@ const elevenlabs = require('./tts/elevenlabs');
 const externalTts = require('./tts/external');
 const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
 const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
+const { askPaper } = require('./lib/paper-chat');
 
 const WINDOW_BACKGROUND = '#f7f7f5';
 const PDF_EXTENSION = '.pdf';
@@ -561,6 +562,31 @@ ipcMain.handle('providers:status', () => {
 
 ipcMain.handle('providers:save', (_event, payload) => {
   return getSecretStore().save(payload);
+});
+
+ipcMain.handle('chat:ask', async (_event, payload) => {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  const secrets = getSecretStore().load();
+  try {
+    const answer = await askPaper({
+      question: body.question,
+      paperText: body.paperText,
+      history: body.history,
+      provider: secrets.chat.provider,
+      openaiKey: secrets.chat.openaiKey,
+      customUrl: secrets.chat.customUrl,
+      customKey: secrets.chat.customKey,
+      model: secrets.chat.model,
+      ollamaUrl: secrets.chat.ollamaUrl,
+      ollamaModel: secrets.chat.ollamaModel,
+    });
+    return { ok: true, answer: answer };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error && error.message ? error.message : 'Chat failed',
+    };
+  }
 });
 
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
