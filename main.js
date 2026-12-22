@@ -10,7 +10,7 @@ const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 
-const WINDOW_BACKGROUND = '#f4f6f8';
+const WINDOW_BACKGROUND = '#f7f7f5';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
@@ -255,8 +255,8 @@ function readPaperBytes(id) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: 1440,
+    height: 900,
     minWidth: 960,
     minHeight: 640,
     show: false,

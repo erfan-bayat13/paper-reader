@@ -251,24 +251,22 @@
     if (!host) return;
     while (host.firstChild) host.removeChild(host.firstChild);
 
+    var commented = highlights().filter(function (item) {
+      return commentsFor(item.id).length > 0;
+    });
+
+    if (!commented.length) {
+      host.hidden = true;
+      return;
+    }
+
+    host.hidden = false;
     var header = doc().createElement('div');
     header.className = 'passage-comments-header';
     var heading = doc().createElement('h2');
     heading.textContent = 'Comments';
     header.appendChild(heading);
     host.appendChild(header);
-
-    var commented = highlights().filter(function (item) {
-      return commentsFor(item.id).length > 0;
-    });
-
-    if (!commented.length) {
-      var empty = doc().createElement('p');
-      empty.className = 'passage-comments-empty';
-      empty.textContent = 'Comments attach to highlighted passages. They stay out of Notes.';
-      host.appendChild(empty);
-      return;
-    }
 
     commented.forEach(function (item) {
       var card = doc().createElement('article');

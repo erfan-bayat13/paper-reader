@@ -9,6 +9,11 @@
   var VIEWER_ID = 'pdf-viewer';
   var DEFAULT_ENGINE = 'kokoro';
   var DEFAULT_VOICE = 'af_heart';
+  var VOICE_CHOICES = [
+    { id: 'kokoro', label: 'Kokoro', engine: 'kokoro', voice: 'af_heart' },
+    { id: 'phonon', label: 'Phonon', engine: 'phonon', voice: 'default' },
+    { id: 'pocket', label: 'Pocket TTS', engine: 'pocket', voice: 'alba' },
+  ];
 
   var state = {
     words: [],
@@ -41,7 +46,7 @@
   }
 
   function setStatus(text) {
-    var node = global.document.querySelector('#pdf-viewer .tts-status');
+    var node = global.document.querySelector('#reader-tts .tts-status, #pdf-viewer .tts-status');
     if (node) node.textContent = text || '';
   }
 
@@ -209,12 +214,39 @@
   }
 
   function rangeText(range) {
+    if (state.speechWords && state.speechWords.length) {
+      var start = mapIndex(range.start, state.words.length, state.speechWords.length);
+      var end = Math.max(start + 1, mapIndex(range.end, state.words.length, state.speechWords.length));
+      return state.speechWords.slice(start, end).join(' ');
+    }
     return state.words
       .slice(range.start, range.end)
       .map(function (word) {
         return word.text;
       })
       .join(' ');
+  }
+
+  function mapIndex(index, fromCount, toCount) {
+    if (!fromCount || !toCount) return 0;
+    return Math.max(0, Math.min(toCount, Math.round((index / fromCount) * toCount)));
+  }
+
+  function loadSpeechSource() {
+    state.speechWords = null;
+    var paper = global.PdfViewer && global.PdfViewer.currentPaper && global.PdfViewer.currentPaper();
+    var source = global.ReaderChrome && global.ReaderChrome.ttsSource ? global.ReaderChrome.ttsSource() : 'pdf';
+    var apiLib = global.paperReader && global.paperReader.library;
+    if (source !== 'arxiv' || !paper || !(paper.hasArxivText || paper.arxivId) || !apiLib || typeof apiLib.readTtsText !== 'function') {
+      return Promise.resolve('pdf');
+    }
+    return apiLib.readTtsText(paper.id).then(function (text) {
+      var words = String(text || '')
+        .split(/\s+/)
+        .filter(Boolean);
+      state.speechWords = words.length ? words : null;
+      return state.speechWords ? 'arxiv' : 'pdf';
+    });
   }
 
   function selectedEngine() {
@@ -276,7 +308,6 @@
       state.timingMode = chunk.result.timing || 'phoneme';
       playBuffer(chunk.buffer, 0);
       highlightIndex(chunk.range.start);
-      var voiceLabel = chunk.result.voice || state.voice;
       var engineLabel =
         chunk.result.engine === 'kokoro'
           ? 'Kokoro'
@@ -285,12 +316,7 @@
             : chunk.result.engine === 'pocket'
               ? 'Pocket TTS'
               : chunk.result.engine;
-      setStatus(
-        engineLabel +
-          ' · ' +
-          voiceLabel +
-          (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
-      );
+      setStatus(engineLabel);
     }
 
     function waitForChunkEnd() {
@@ -355,37 +381,27 @@
     if (value) select.value = value;
   }
 
-  function refreshVoiceControls() {
-    var engineSelect = global.document.getElementById('tts-engine');
-    var voiceSelect = global.document.getElementById('tts-voice');
-    if (!engineSelect || !voiceSelect) return;
-
-    fillSelect(
-      engineSelect,
-      (state.engines.length
-        ? state.engines
-        : [{ id: 'kokoro', label: 'Kokoro', available: true }]
-      ).map(function (engine) {
-        return {
-          value: engine.id,
-          label: engine.available === false ? engine.label + ' (unavailable)' : engine.label,
-        };
-      }),
-      state.engine
-    );
-
-    var engine = selectedEngine();
-    var voices = engine && engine.voices && engine.voices.length ? engine.voices : [DEFAULT_VOICE];
-    if (voices.indexOf(state.voice) === -1) {
-      state.voice = voices.indexOf(DEFAULT_VOICE) !== -1 ? DEFAULT_VOICE : voices[0] || DEFAULT_VOICE;
+  function choiceForEngine(engineId) {
+    for (var i = 0; i < VOICE_CHOICES.length; i++) {
+      if (VOICE_CHOICES[i].engine === engineId) return VOICE_CHOICES[i];
     }
-    fillSelect(
-      voiceSelect,
-      voices.map(function (voice) {
-        return { value: voice, label: voice };
-      }),
-      state.voice
-    );
+    return VOICE_CHOICES[0];
+  }
+
+  function applyVoiceChoice(choiceId) {
+    var choice = choiceForEngine(choiceId || DEFAULT_ENGINE);
+    state.engine = choice.engine;
+    state.voice = choice.voice;
+  }
+
+  function refreshVoiceControls() {
+    var host = global.document.getElementById('tts-voice');
+    if (!host) return;
+    applyVoiceChoice(state.engine || DEFAULT_ENGINE);
+    host.querySelectorAll('[data-voice-choice]').forEach(function (button) {
+      var selected = button.getAttribute('data-voice-choice') === state.engine;
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
   }
 
   function buildToolbar(doc) {
@@ -419,53 +435,42 @@
       setStatus('Stopped');
     });
 
-    var engineLabel = doc.createElement('label');
-    engineLabel.textContent = 'Engine';
-    var engineSelect = doc.createElement('select');
-    engineSelect.id = 'tts-engine';
-    engineSelect.addEventListener('change', function () {
-      state.engine = engineSelect.value || DEFAULT_ENGINE;
-      refreshVoiceControls();
+    var voiceBlock = doc.createElement('div');
+    voiceBlock.className = 'tts-voice-block';
+    var voiceCaption = doc.createElement('div');
+    voiceCaption.className = 'tts-voice-caption';
+    voiceCaption.textContent = 'Voice';
+    var voiceChoices = doc.createElement('div');
+    voiceChoices.id = 'tts-voice';
+    voiceChoices.className = 'tts-voice-choices';
+    voiceChoices.setAttribute('role', 'group');
+    voiceChoices.setAttribute('aria-label', 'Voice');
+    VOICE_CHOICES.forEach(function (choice) {
+      var button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'tts-voice-choice';
+      button.setAttribute('data-voice-choice', choice.id);
+      button.textContent = choice.label;
+      button.addEventListener('click', function () {
+        applyVoiceChoice(choice.id);
+        refreshVoiceControls();
+      });
+      voiceChoices.appendChild(button);
     });
-    engineLabel.appendChild(engineSelect);
-
-    var voiceLabel = doc.createElement('label');
-    voiceLabel.textContent = 'Voice';
-    var voiceSelect = doc.createElement('select');
-    voiceSelect.id = 'tts-voice';
-    voiceSelect.addEventListener('change', function () {
-      state.voice = voiceSelect.value || DEFAULT_VOICE;
-    });
-    voiceLabel.appendChild(voiceSelect);
-
-    var open = doc.createElement('button');
-    open.type = 'button';
-    open.id = 'tts-open';
-    open.textContent = 'Open PDF';
-    var file = doc.createElement('input');
-    file.type = 'file';
-    file.accept = 'application/pdf';
-    file.hidden = true;
-    open.addEventListener('click', function () {
-      file.click();
-    });
-    file.addEventListener('change', function () {
-      var chosen = file.files && file.files[0];
-      if (!chosen) return;
-      openChosenPdf(chosen);
-    });
+    voiceBlock.appendChild(voiceCaption);
+    voiceBlock.appendChild(voiceChoices);
 
     var status = doc.createElement('div');
     status.className = 'tts-status';
-    status.textContent = 'Kokoro · af_heart';
+    status.textContent = 'Ready';
 
-    bar.appendChild(play);
-    bar.appendChild(pause);
-    bar.appendChild(stop);
-    bar.appendChild(engineLabel);
-    bar.appendChild(voiceLabel);
-    bar.appendChild(open);
-    bar.appendChild(file);
+    var actions = doc.createElement('div');
+    actions.className = 'tts-actions';
+    actions.appendChild(play);
+    actions.appendChild(pause);
+    actions.appendChild(stop);
+    bar.appendChild(actions);
+    bar.appendChild(voiceBlock);
     bar.appendChild(status);
     return bar;
   }
@@ -501,19 +506,15 @@
     });
     state.boundCount = nodes.length;
     if (nodes.length && !state.playing && state.activeIndex < 0) {
-      setStatus(nodes.length + ' words · Kokoro · ' + (state.voice || DEFAULT_VOICE));
+      setStatus('Ready');
     }
   }
 
   function attachToolbar(viewer) {
-    if (!viewer || viewer.querySelector('.tts-toolbar')) return;
-    var toolbar = viewer.querySelector('.pdf-viewer-toolbar');
-    var bar = buildToolbar(viewer.ownerDocument);
-    if (toolbar && toolbar.parentNode) {
-      toolbar.parentNode.insertBefore(bar, toolbar.nextSibling);
-    } else {
-      viewer.insertBefore(bar, viewer.firstChild);
-    }
+    var host = global.document.getElementById('reader-tts');
+    if (!host || host.querySelector('.tts-toolbar')) return;
+    var bar = buildToolbar((viewer && viewer.ownerDocument) || global.document);
+    host.appendChild(bar);
     refreshVoiceControls();
     updateButtons();
   }
@@ -541,8 +542,7 @@
     try {
       var status = await tts.status();
       state.engines = (status && status.engines) || [];
-      state.engine = (status && status.defaultEngine) || DEFAULT_ENGINE;
-      state.voice = (status && status.defaultVoice) || DEFAULT_VOICE;
+      applyVoiceChoice((status && status.defaultEngine) || DEFAULT_ENGINE);
       refreshVoiceControls();
       var engine = selectedEngine();
       if (engine && engine.available === false) {

@@ -69,10 +69,18 @@
     return empty;
   }
 
+  function currentPaperId() {
+    return global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function'
+      ? global.PdfViewer.currentPaperId()
+      : 'default';
+  }
+
   function renderNotes(panel, snapshot) {
     var doc = panel.ownerDocument;
-    var notes = (snapshot && snapshot.notes) || [];
-    var highlights = (snapshot && snapshot.highlights) || [];
+    var paperId = currentPaperId();
+    var notes = ((snapshot && snapshot.notes) || []).filter(function (note) {
+      return (note.paperId || 'default') === paperId;
+    });
 
     panel.classList.add(ROOT_CLASS);
     panel.setAttribute('aria-label', 'Notes');
@@ -96,16 +104,19 @@
     status.className = 'notes-panel-export-status';
     status.setAttribute('role', 'status');
     status.textContent = exportStatus;
+    status.hidden = !exportStatus;
 
     exportButton.addEventListener('click', function () {
       var api = global.paperReader && global.paperReader.annotations;
       if (!api || typeof api.exportFile !== 'function') {
         exportStatus = 'Export is unavailable.';
         status.textContent = exportStatus;
+        status.hidden = false;
         return;
       }
       exportStatus = 'Exporting…';
       status.textContent = exportStatus;
+      status.hidden = false;
       Promise.resolve(api.exportFile())
         .then(function (result) {
           if (!result || result.ok === false) {
@@ -115,10 +126,12 @@
               'Exported ' + result.notes + ' notes and ' + result.highlights + ' highlights.';
           }
           status.textContent = exportStatus;
+          status.hidden = !exportStatus;
         })
         .catch(function () {
           exportStatus = 'Export failed.';
           status.textContent = exportStatus;
+          status.hidden = false;
         });
     });
 
@@ -128,133 +141,94 @@
     var field = doc.createElement('textarea');
     field.className = 'notes-panel-input';
     field.rows = 3;
-    field.placeholder = 'Add a note';
+    field.placeholder = 'Write a note';
     field.setAttribute('aria-label', 'Note text');
+    field.rows = 2;
 
     var submit = doc.createElement('button');
     submit.type = 'submit';
     submit.className = 'notes-panel-add';
-    submit.textContent = 'Add note';
+    submit.textContent = 'Send';
 
     composer.appendChild(field);
     composer.appendChild(submit);
 
-    composer.addEventListener('submit', function (event) {
-      event.preventDefault();
+    function sendNote() {
       var body = field.value.trim();
       if (!body || !storage()) {
         return;
       }
+      field.value = '';
       storage()
-        .addNote({ body: body })
+        .addNote({ body: body, paperId: currentPaperId() })
         .then(function () {
-          field.value = '';
-          field.focus();
+          var next = panel.querySelector('.notes-panel-input');
+          if (next) {
+            next.value = '';
+            next.focus();
+          }
         });
+    }
+
+    composer.addEventListener('submit', function (event) {
+      event.preventDefault();
+      sendNote();
+    });
+
+    field.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendNote();
+      }
     });
 
     var body = doc.createElement('div');
     body.className = 'notes-panel-body';
+    body.setAttribute('role', 'log');
+    body.setAttribute('aria-label', 'Notes thread');
 
-    if (!notes.length && !highlights.length) {
-      body.appendChild(
-        renderEmpty(doc, 'No notes yet', 'Notes and highlights you add while reading will appear here.')
-      );
+    if (!notes.length) {
+      body.appendChild(renderEmpty(doc, 'No notes yet', 'Notes you write while reading stay in this thread.'));
     } else {
-      if (notes.length) {
-        var notesList = doc.createElement('ul');
-        notesList.className = 'notes-panel-list';
-        notesList.setAttribute('aria-label', 'Saved notes');
+      var notesList = doc.createElement('ul');
+      notesList.className = 'notes-panel-list';
+      notesList.setAttribute('aria-label', 'Saved notes');
 
-        notes
-          .slice()
-          .reverse()
-          .forEach(function (note) {
-            var item = doc.createElement('li');
-            item.className = 'notes-panel-item';
-            item.dataset.noteId = note.id;
+      notes.forEach(function (note) {
+        var item = doc.createElement('li');
+        item.className = 'notes-panel-item';
+        item.dataset.noteId = note.id;
 
-            var text = doc.createElement('p');
-            text.className = 'notes-panel-item-body';
-            text.textContent = note.body;
+        var text = doc.createElement('p');
+        text.className = 'notes-panel-item-body';
+        text.textContent = note.body;
 
-            var meta = doc.createElement('div');
-            meta.className = 'notes-panel-item-meta';
+        var meta = doc.createElement('div');
+        meta.className = 'notes-panel-item-meta';
 
-            var time = doc.createElement('span');
-            time.className = 'notes-panel-item-time';
-            time.textContent = formatTime(note.updatedAt || note.createdAt);
+        var time = doc.createElement('span');
+        time.className = 'notes-panel-item-time';
+        time.textContent = formatTime(note.updatedAt || note.createdAt);
 
-            var remove = doc.createElement('button');
-            remove.type = 'button';
-            remove.className = 'notes-panel-remove';
-            remove.textContent = 'Delete';
-            remove.setAttribute('aria-label', 'Delete note');
-            remove.addEventListener('click', function () {
-              if (storage()) {
-                storage().removeNote(note.id);
-              }
-            });
+        var remove = doc.createElement('button');
+        remove.type = 'button';
+        remove.className = 'notes-panel-remove';
+        remove.textContent = 'Delete';
+        remove.setAttribute('aria-label', 'Delete note');
+        remove.addEventListener('click', function () {
+          if (storage()) {
+            storage().removeNote(note.id);
+          }
+        });
 
-            meta.appendChild(time);
-            meta.appendChild(remove);
-            item.appendChild(text);
-            item.appendChild(meta);
-            notesList.appendChild(item);
-          });
+        meta.appendChild(time);
+        meta.appendChild(remove);
+        item.appendChild(text);
+        item.appendChild(meta);
+        notesList.appendChild(item);
+      });
 
-        body.appendChild(notesList);
-      }
-
-      if (highlights.length) {
-        var highlightHeading = doc.createElement('h3');
-        highlightHeading.className = 'notes-panel-subheading';
-        highlightHeading.textContent = 'Highlights';
-        body.appendChild(highlightHeading);
-
-        var highlightList = doc.createElement('ul');
-        highlightList.className = 'notes-panel-list notes-panel-highlights';
-        highlightList.setAttribute('aria-label', 'Saved highlights');
-
-        highlights
-          .slice()
-          .reverse()
-          .forEach(function (highlight) {
-            var item = doc.createElement('li');
-            item.className = 'notes-panel-item notes-panel-highlight';
-            item.dataset.highlightId = highlight.id;
-
-            var text = doc.createElement('p');
-            text.className = 'notes-panel-item-body';
-            text.textContent = highlight.text;
-
-            var meta = doc.createElement('div');
-            meta.className = 'notes-panel-item-meta';
-
-            var time = doc.createElement('span');
-            time.className = 'notes-panel-item-time';
-            time.textContent = formatTime(highlight.createdAt);
-
-            var remove = doc.createElement('button');
-            remove.type = 'button';
-            remove.className = 'notes-panel-remove';
-            remove.textContent = 'Delete';
-            remove.setAttribute('aria-label', 'Delete highlight');
-            remove.addEventListener('click', function () {
-              if (storage()) {
-                storage().removeHighlight(highlight.id);
-              }
-            });
-
-            meta.appendChild(time);
-            meta.appendChild(remove);
-            item.appendChild(text);
-            item.appendChild(meta);
-            highlightList.appendChild(item);
-          });
-
-        body.appendChild(highlightList);
-      }
+      body.appendChild(notesList);
     }
 
     var draft = '';
@@ -266,8 +240,9 @@
     clearPanel(panel);
     panel.appendChild(header);
     panel.appendChild(status);
-    panel.appendChild(composer);
     panel.appendChild(body);
+    panel.appendChild(composer);
+    body.scrollTop = body.scrollHeight;
 
     if (draft) {
       field.value = draft;
@@ -298,6 +273,14 @@
     store.ready().then(function (snapshot) {
       renderNotes(panel, snapshot);
     });
+
+    var viewer = global.document.getElementById('pdf-viewer');
+    if (viewer && panel.dataset.paperBound !== '1') {
+      panel.dataset.paperBound = '1';
+      viewer.addEventListener('pdf-viewer:documentloaded', function () {
+        renderNotes(panel, store.getState());
+      });
+    }
 
     return panel;
   }

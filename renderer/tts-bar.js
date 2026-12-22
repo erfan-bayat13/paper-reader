@@ -281,11 +281,11 @@
   function build(bar) {
     var doc = bar.ownerDocument;
     bar.classList.add('tts-bar-root');
-    bar.setAttribute('aria-label', 'Read aloud');
+    bar.setAttribute('aria-label', 'Sample speech');
 
     var label = doc.createElement('span');
     label.className = 'tts-bar-label';
-    label.textContent = 'Read aloud';
+    label.textContent = 'Sample';
 
     var backendSelect = doc.createElement('select');
     backendSelect.className = 'tts-bar-select';

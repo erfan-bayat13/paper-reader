@@ -142,17 +142,17 @@
 }
 
 #pdf-comment-margin .passage-comments-header h2 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   color: var(--text-secondary, #6e6e73);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
 #pdf-comment-margin .passage-comments-empty {
   margin: 0;
-  color: #8e8e93;
+  color: #9a9892;
   font-size: 12px;
   line-height: 1.45;
 }

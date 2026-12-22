@@ -1,4 +1,4 @@
-/* Notes panel. Layout chrome for #notes-panel lives in app.css. */
+/* Notes chat. A local thread and a composer. No model replies. */
 
 #notes-panel.notes-panel-root,
 #notes-panel .notes-panel-root {
@@ -16,101 +16,42 @@
   gap: 8px;
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 12px 14px 8px;
+  padding: 0 0 8px;
 }
 
 #notes-panel .notes-panel-export {
   appearance: none;
-  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
-  border-radius: 6px;
-  background: #fff;
-  color: var(--text-primary, #1d1d1f);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #9a9892);
   font: inherit;
-  font-size: 11px;
-  font-weight: 510;
+  font-size: 12px;
   line-height: 1;
-  padding: 5px 8px;
+  padding: 0;
   cursor: pointer;
 }
 
-#notes-panel .notes-panel-export:hover {
-  background: #f2f2f4;
-}
-
+#notes-panel .notes-panel-export:hover,
 #notes-panel .notes-panel-export:focus-visible {
-  outline: 2px solid rgba(0, 122, 255, 0.55);
-  outline-offset: 2px;
+  color: var(--text-primary, #1c1c1a);
 }
 
 #notes-panel .notes-panel-export-status {
-  margin: 0;
-  min-height: 1.2em;
-  padding: 0 14px 8px;
-  color: #8e8e93;
+  margin: 0 0 8px;
+  color: var(--text-muted, #9a9892);
   font-size: 11px;
   line-height: 1.35;
 }
 
-#notes-panel .notes-panel-heading,
-#notes-panel .notes-panel-subheading {
+#notes-panel .notes-panel-export-status[hidden] {
+  display: none;
+}
+
+#notes-panel .notes-panel-heading {
   margin: 0;
-  color: var(--text-secondary, #6e6e73);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-#notes-panel .notes-panel-subheading {
-  padding: 14px 6px 8px;
-}
-
-#notes-panel .notes-panel-composer {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 12px 10px;
-}
-
-#notes-panel .notes-panel-input {
-  width: 100%;
-  min-height: 68px;
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
-  border-radius: 8px;
-  background: #fff;
-  color: var(--text-primary, #1d1d1f);
-  font: inherit;
-  line-height: 1.4;
-}
-
-#notes-panel .notes-panel-input:focus {
-  outline: 2px solid rgba(0, 122, 255, 0.45);
-  outline-offset: 1px;
-}
-
-#notes-panel .notes-panel-add,
-#notes-panel .notes-panel-remove {
-  border: none;
-  background: transparent;
-  color: var(--text-secondary, #6e6e73);
-  font: inherit;
-  cursor: pointer;
-}
-
-#notes-panel .notes-panel-add {
-  align-self: flex-end;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.06);
-  color: var(--text-primary, #1d1d1f);
-}
-
-#notes-panel .notes-panel-add:hover,
-#notes-panel .notes-panel-remove:hover {
-  color: var(--text-primary, #1d1d1f);
+  color: var(--text-secondary, #6f6e69);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 #notes-panel .notes-panel-body {
@@ -119,31 +60,28 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-  padding: 0 8px 12px;
+  padding: 0 0 8px;
 }
 
 #notes-panel .notes-panel-empty {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  padding: 24px 16px 40px;
-  text-align: center;
+  justify-content: flex-end;
+  min-height: 72px;
+  padding: 8px 2px 4px;
 }
 
 #notes-panel .notes-panel-empty-title {
-  margin: 0 0 6px;
-  color: var(--text-secondary, #6e6e73);
+  margin: 0 0 4px;
+  color: var(--text-secondary, #6f6e69);
   font-size: 13px;
-  font-weight: 510;
+  font-weight: 500;
 }
 
 #notes-panel .notes-panel-empty-copy {
   margin: 0;
-  max-width: 180px;
-  color: #8e8e93;
+  color: var(--text-muted, #9a9892);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -152,23 +90,22 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 #notes-panel .notes-panel-item {
-  margin: 0 0 8px;
-  padding: 10px 10px 8px;
-  border: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
-  border-radius: 8px;
+  margin: 0;
+  padding: 8px 10px 7px;
+  border: 0;
+  border-radius: 12px 12px 12px 4px;
   background: #fff;
 }
 
-#notes-panel .notes-panel-highlight {
-  border-left: 3px solid #f5d76e;
-}
-
 #notes-panel .notes-panel-item-body {
-  margin: 0 0 8px;
-  color: var(--text-primary, #1d1d1f);
+  margin: 0 0 6px;
+  color: var(--text-primary, #1c1c1a);
   font-size: 13px;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -181,12 +118,57 @@
   gap: 8px;
 }
 
-#notes-panel .notes-panel-item-time {
-  color: #8e8e93;
+#notes-panel .notes-panel-item-time,
+#notes-panel .notes-panel-remove {
+  color: var(--text-muted, #9a9892);
   font-size: 11px;
 }
 
 #notes-panel .notes-panel-remove {
+  border: 0;
+  background: transparent;
   padding: 0;
-  font-size: 11px;
+  font: inherit;
+  cursor: pointer;
+}
+
+#notes-panel .notes-panel-composer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--hairline, #e4e2db);
+}
+
+#notes-panel .notes-panel-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: 40px;
+  max-height: 96px;
+  resize: none;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline, #e4e2db);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--text-primary, #1c1c1a);
+  font: inherit;
+  line-height: 1.4;
+}
+
+#notes-panel .notes-panel-input:focus {
+  outline: none;
+  border-color: var(--hairline-strong, #d5d2c9);
+}
+
+#notes-panel .notes-panel-add {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #1c1c1a;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }

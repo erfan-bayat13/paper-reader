@@ -55,8 +55,8 @@
     panel.className = 'citation-details-panel';
     panel.hidden = !state.open;
     panel.setAttribute('aria-label', 'Citation details');
-    var body = viewer.querySelector('.pdf-viewer-body');
-    if (body) body.appendChild(panel);
+    var host = viewer.ownerDocument.getElementById('citation-host');
+    if (host) host.appendChild(panel);
     else viewer.appendChild(panel);
     return panel;
   }
@@ -124,12 +124,13 @@
   }
 
   function ensureToggle(viewer) {
-    var toolbar = viewer.querySelector('.pdf-viewer-toolbar');
+    var toolbar = viewer.ownerDocument.getElementById('citation-host') || viewer.querySelector('.pdf-viewer-toolbar');
     if (!toolbar || toolbar.querySelector('.citation-toggle')) return;
     var button = viewer.ownerDocument.createElement('button');
     button.type = 'button';
     button.className = 'citation-toggle';
-    button.textContent = 'Cite';
+    button.textContent = 'Citation';
+    button.classList.add('citation-toggle');
     button.setAttribute('aria-pressed', state.open ? 'true' : 'false');
     button.addEventListener('click', function () {
       state.open = !state.open;
@@ -208,6 +209,8 @@
     },
     open: function () {
       state.open = true;
+      var panel = ensurePanel(viewerEl());
+      if (panel) panel.hidden = false;
       return refresh();
     },
   };
