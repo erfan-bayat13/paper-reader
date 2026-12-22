@@ -9,6 +9,7 @@
   var ROOT_CLASS = 'notes-panel-root';
   var STYLESHEET_HREF = 'notes-panel.css';
   var unsubscribe = null;
+  var exportStatus = '';
 
   function resolvePanel(target) {
     var doc = global.document;
@@ -83,6 +84,43 @@
     heading.className = 'notes-panel-heading';
     heading.textContent = 'Notes';
     header.appendChild(heading);
+
+    var exportButton = doc.createElement('button');
+    exportButton.type = 'button';
+    exportButton.className = 'notes-panel-export';
+    exportButton.textContent = 'Export';
+    exportButton.setAttribute('aria-label', 'Export notes and highlights');
+    header.appendChild(exportButton);
+
+    var status = doc.createElement('p');
+    status.className = 'notes-panel-export-status';
+    status.setAttribute('role', 'status');
+    status.textContent = exportStatus;
+
+    exportButton.addEventListener('click', function () {
+      var api = global.paperReader && global.paperReader.annotations;
+      if (!api || typeof api.exportFile !== 'function') {
+        exportStatus = 'Export is unavailable.';
+        status.textContent = exportStatus;
+        return;
+      }
+      exportStatus = 'Exporting…';
+      status.textContent = exportStatus;
+      Promise.resolve(api.exportFile())
+        .then(function (result) {
+          if (!result || result.ok === false) {
+            exportStatus = 'Export failed.';
+          } else {
+            exportStatus =
+              'Exported ' + result.notes + ' notes and ' + result.highlights + ' highlights.';
+          }
+          status.textContent = exportStatus;
+        })
+        .catch(function () {
+          exportStatus = 'Export failed.';
+          status.textContent = exportStatus;
+        });
+    });
 
     var composer = doc.createElement('form');
     composer.className = 'notes-panel-composer';
@@ -227,6 +265,7 @@
 
     clearPanel(panel);
     panel.appendChild(header);
+    panel.appendChild(status);
     panel.appendChild(composer);
     panel.appendChild(body);
 

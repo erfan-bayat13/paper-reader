@@ -32,5 +32,6 @@ contextBridge.exposeInMainWorld('paperReader', {
   annotations: {
     load: () => ipcRenderer.invoke('annotations:load'),
     save: (payload) => ipcRenderer.invoke('annotations:save', payload),
+    exportFile: () => ipcRenderer.invoke('annotations:export'),
   },
 });

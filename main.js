@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
+const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 
@@ -357,6 +358,22 @@ ipcMain.handle('annotations:load', () => {
 
 ipcMain.handle('annotations:save', (_event, payload) => {
   return getAnnotationStore().save(payload);
+});
+
+ipcMain.handle('annotations:export', () => {
+  const record = getAnnotationStore().load();
+  const payload = collectAnnotations({
+    rootDir: __dirname,
+    record,
+  });
+  const written = writeExport(payload, path.join(app.getPath('userData'), 'exports'));
+  return {
+    ok: true,
+    mdPath: written.mdPath,
+    jsonPath: written.jsonPath,
+    notes: payload.notes.length,
+    highlights: payload.highlights.length,
+  };
 });
 
 ipcMain.handle('library:list', () => {
