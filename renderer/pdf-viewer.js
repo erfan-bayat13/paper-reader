@@ -1,8 +1,8 @@
 /**
- * Self-contained PDF viewer placeholder.
- * Mounts into #pdf-viewer and shows a quiet empty state.
+ * PDF viewer for the main reading area.
+ * Renders pages with PDF.js and keeps a text layer whose words can be
+ * highlighted later via `.pdf-word` spans.
  * Styles live in pdf-viewer.css (linked by the layout).
- * No PDF rendering, TTS, or highlights.
  */
 (function (global) {
   'use strict';
@@ -10,6 +10,26 @@
   var VIEWER_ID = 'pdf-viewer';
   var ROOT_CLASS = 'pdf-viewer-root';
   var STYLESHEET_HREF = 'pdf-viewer.css';
+  var DEFAULT_PDF_URL = 'samples/sample-paper.pdf';
+  var PDFJS_SRC = '../node_modules/pdfjs-dist/build/pdf.min.mjs';
+  var WORKER_SRC = '../node_modules/pdfjs-dist/build/pdf.worker.min.mjs';
+  var CMAP_URL = '../node_modules/pdfjs-dist/cmaps/';
+  var STANDARD_FONT_URL = '../node_modules/pdfjs-dist/standard_fonts/';
+  var PAGE_GAP_PADDING = 48;
+  var MIN_SCALE = 0.6;
+  var MAX_SCALE = 2.4;
+
+  var pdfjsLib = null;
+  var pdfjsLoading = null;
+  var state = {
+    viewer: null,
+    pdf: null,
+    loadingTask: null,
+    renderToken: 0,
+    resizeObserver: null,
+    resizeTimer: 0,
+    lastWidth: 0,
+  };
 
   function resolveViewer(target) {
     var doc = global.document;
@@ -28,46 +48,421 @@
     (doc.head || doc.documentElement).appendChild(link);
   }
 
-  function renderPlaceholder(viewer) {
-    var doc = viewer.ownerDocument;
-    viewer.classList.add(ROOT_CLASS);
-    viewer.setAttribute('aria-label', 'PDF viewer');
+  function clearNode(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
 
+  function loadPdfJs() {
+    if (pdfjsLib) return Promise.resolve(pdfjsLib);
+    if (pdfjsLoading) return pdfjsLoading;
+    pdfjsLoading = import(PDFJS_SRC).then(function (mod) {
+      pdfjsLib = mod;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+        WORKER_SRC,
+        global.document.baseURI
+      ).href;
+      return pdfjsLib;
+    });
+    return pdfjsLoading;
+  }
+
+  function createToolbar(doc, titleText, pageLabel) {
     var toolbar = doc.createElement('div');
     toolbar.className = 'pdf-viewer-toolbar';
 
     var heading = doc.createElement('h2');
     heading.className = 'pdf-viewer-heading';
-    heading.textContent = 'Paper';
+    heading.textContent = titleText || 'Paper';
     toolbar.appendChild(heading);
 
-    var empty = doc.createElement('div');
-    empty.className = 'pdf-viewer-empty';
-    empty.setAttribute('role', 'status');
+    var status = doc.createElement('div');
+    status.className = 'pdf-viewer-page-status';
+    status.setAttribute('data-role', 'page-status');
+    status.textContent = pageLabel || '';
+    toolbar.appendChild(status);
 
-    var title = doc.createElement('p');
-    title.className = 'pdf-viewer-empty-title';
-    title.textContent = 'No paper open';
-
-    var copy = doc.createElement('p');
-    copy.className = 'pdf-viewer-empty-copy';
-    copy.textContent = 'Choose a paper from the library to read it here.';
-
-    empty.appendChild(title);
-    empty.appendChild(copy);
-
-    while (viewer.firstChild) {
-      viewer.removeChild(viewer.firstChild);
-    }
-    viewer.appendChild(toolbar);
-    viewer.appendChild(empty);
+    return toolbar;
   }
 
-  function mountPdfViewer(target) {
+  function renderMessage(viewer, kind, titleText, copyText) {
+    var doc = viewer.ownerDocument;
+    viewer.classList.add(ROOT_CLASS);
+    viewer.setAttribute('aria-label', 'PDF viewer');
+    clearNode(viewer);
+    viewer.appendChild(createToolbar(doc, 'Paper', ''));
+
+    var box = doc.createElement('div');
+    box.className = kind === 'empty' ? 'pdf-viewer-empty' : 'pdf-viewer-status';
+    box.setAttribute('role', 'status');
+
+    var title = doc.createElement('p');
+    title.className =
+      kind === 'empty' ? 'pdf-viewer-empty-title' : 'pdf-viewer-status-title';
+    title.textContent = titleText;
+
+    var copy = doc.createElement('p');
+    copy.className =
+      kind === 'empty' ? 'pdf-viewer-empty-copy' : 'pdf-viewer-status-copy';
+    copy.textContent = copyText;
+
+    box.appendChild(title);
+    box.appendChild(copy);
+    viewer.appendChild(box);
+  }
+
+  function renderPlaceholder(viewer) {
+    renderMessage(
+      viewer,
+      'empty',
+      'No paper open',
+      'Choose a paper from the library to read it here.'
+    );
+  }
+
+  function availablePageWidth(viewer) {
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    var width = pages ? pages.clientWidth : viewer.clientWidth;
+    return Math.max(240, width - PAGE_GAP_PADDING);
+  }
+
+  function pageScale(page, viewer) {
+    var base = page.getViewport({ scale: 1 });
+    var scale = availablePageWidth(viewer) / base.width;
+    if (scale < MIN_SCALE) scale = MIN_SCALE;
+    if (scale > MAX_SCALE) scale = MAX_SCALE;
+    return scale;
+  }
+
+  function splitTextLayerIntoWords(textLayer, pageNumber) {
+    var wordIndex = 0;
+    var items = textLayer.querySelectorAll('span');
+    for (var i = 0; i < items.length; i += 1) {
+      var item = items[i];
+      if (item.classList.contains('markedContent')) continue;
+      if (item.getAttribute('role') === 'img') continue;
+      if (item.querySelector('.pdf-word')) continue;
+      var text = item.textContent;
+      if (!text) continue;
+
+      var parts = text.split(/(\s+)/);
+      if (parts.length === 1 && !/\s/.test(text)) {
+        var single = item.ownerDocument.createElement('span');
+        single.className = 'pdf-word';
+        single.dataset.page = String(pageNumber);
+        single.dataset.wordIndex = String(wordIndex);
+        single.textContent = text;
+        item.textContent = '';
+        item.appendChild(single);
+        wordIndex += 1;
+        continue;
+      }
+
+      item.textContent = '';
+      for (var p = 0; p < parts.length; p += 1) {
+        var part = parts[p];
+        if (!part) continue;
+        if (/^\s+$/.test(part)) {
+          var space = item.ownerDocument.createElement('span');
+          space.className = 'pdf-word-space';
+          space.textContent = part;
+          item.appendChild(space);
+        } else {
+          var word = item.ownerDocument.createElement('span');
+          word.className = 'pdf-word';
+          word.dataset.page = String(pageNumber);
+          word.dataset.wordIndex = String(wordIndex);
+          word.textContent = part;
+          item.appendChild(word);
+          wordIndex += 1;
+        }
+      }
+    }
+    textLayer.dataset.wordCount = String(wordIndex);
+    return wordIndex;
+  }
+
+  function renderPage(pdf, pageNumber, viewer, token) {
+    return pdf.getPage(pageNumber).then(function (page) {
+      if (token !== state.renderToken) return null;
+      var doc = viewer.ownerDocument;
+      var scale = pageScale(page, viewer);
+      var viewport = page.getViewport({ scale: scale });
+      var outputScale = Math.max(1, global.devicePixelRatio || 1);
+
+      var pageEl = doc.createElement('div');
+      pageEl.className = 'pdf-page';
+      pageEl.dataset.pageNumber = String(pageNumber);
+      pageEl.style.width = viewport.width + 'px';
+      pageEl.style.height = viewport.height + 'px';
+
+      var canvas = doc.createElement('canvas');
+      canvas.width = Math.floor(viewport.width * outputScale);
+      canvas.height = Math.floor(viewport.height * outputScale);
+      canvas.style.width = viewport.width + 'px';
+      canvas.style.height = viewport.height + 'px';
+      canvas.setAttribute('aria-hidden', 'true');
+      pageEl.appendChild(canvas);
+
+      var textLayer = doc.createElement('div');
+      textLayer.className = 'textLayer';
+      textLayer.setAttribute('aria-label', 'Page ' + pageNumber + ' text');
+      pageEl.appendChild(textLayer);
+
+      var context = canvas.getContext('2d', { alpha: false });
+      var transform =
+        outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+
+      return page
+        .render({
+          canvasContext: context,
+          viewport: viewport,
+          transform: transform,
+        })
+        .promise.then(function () {
+          if (token !== state.renderToken) return null;
+          return page.getTextContent();
+        })
+        .then(function (textContent) {
+          if (!textContent || token !== state.renderToken) return null;
+          var layer = new pdfjsLib.TextLayer({
+            textContentSource: textContent,
+            container: textLayer,
+            viewport: viewport,
+          });
+          return layer.render().then(function () {
+            splitTextLayerIntoWords(textLayer, pageNumber);
+            return pageEl;
+          });
+        });
+    });
+  }
+
+  function updatePageStatus(viewer) {
+    var status = viewer.querySelector('[data-role="page-status"]');
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    if (!status || !pages || !state.pdf) return;
+    var pageEls = pages.querySelectorAll('.pdf-page');
+    var current = 1;
+    var midpoint = pages.scrollTop + pages.clientHeight / 3;
+    for (var i = 0; i < pageEls.length; i += 1) {
+      if (pageEls[i].offsetTop <= midpoint) {
+        current = i + 1;
+      }
+    }
+    status.textContent = current + ' / ' + state.pdf.numPages;
+  }
+
+  function bindPageScroll(viewer) {
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    if (!pages) return;
+    pages.addEventListener('scroll', function () {
+      updatePageStatus(viewer);
+    });
+  }
+
+  function renderDocument(viewer, token) {
+    var pdf = state.pdf;
+    if (!pdf) return Promise.resolve();
+    var doc = viewer.ownerDocument;
+    var title = 'Paper';
+
+    return pdf.getMetadata().then(
+      function (meta) {
+        if (token !== state.renderToken) return;
+        var info = meta && meta.info ? meta.info : {};
+        var heading = info.Title || title;
+        clearNode(viewer);
+        viewer.appendChild(
+          createToolbar(doc, heading, '1 / ' + pdf.numPages)
+        );
+        var pages = doc.createElement('div');
+        pages.className = 'pdf-viewer-pages';
+        pages.setAttribute('data-role', 'pages');
+        viewer.appendChild(pages);
+        bindPageScroll(viewer);
+
+        var chain = Promise.resolve();
+        var pageNumber;
+        for (pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+          (function (n) {
+            chain = chain.then(function () {
+              if (token !== state.renderToken) return null;
+              return renderPage(pdf, n, viewer, token).then(function (pageEl) {
+                if (pageEl && token === state.renderToken) {
+                  pages.appendChild(pageEl);
+                }
+              });
+            });
+          })(pageNumber);
+        }
+        return chain.then(function () {
+          if (token !== state.renderToken) return;
+          state.lastWidth = availablePageWidth(viewer);
+          updatePageStatus(viewer);
+          viewer.dataset.pdfReady = 'true';
+          viewer.dataset.pageCount = String(pdf.numPages);
+        });
+      },
+      function () {
+        if (token !== state.renderToken) return;
+        return renderDocumentWithoutMetadata(viewer, token);
+      }
+    );
+  }
+
+  function renderDocumentWithoutMetadata(viewer, token) {
+    var pdf = state.pdf;
+    var doc = viewer.ownerDocument;
+    clearNode(viewer);
+    viewer.appendChild(createToolbar(doc, 'Paper', '1 / ' + pdf.numPages));
+    var pages = doc.createElement('div');
+    pages.className = 'pdf-viewer-pages';
+    pages.setAttribute('data-role', 'pages');
+    viewer.appendChild(pages);
+    bindPageScroll(viewer);
+    var chain = Promise.resolve();
+    var pageNumber;
+    for (pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      (function (n) {
+        chain = chain.then(function () {
+          if (token !== state.renderToken) return null;
+          return renderPage(pdf, n, viewer, token).then(function (pageEl) {
+            if (pageEl && token === state.renderToken) {
+              pages.appendChild(pageEl);
+            }
+          });
+        });
+      })(pageNumber);
+    }
+    return chain.then(function () {
+      if (token !== state.renderToken) return;
+      state.lastWidth = availablePageWidth(viewer);
+      updatePageStatus(viewer);
+      viewer.dataset.pdfReady = 'true';
+      viewer.dataset.pageCount = String(pdf.numPages);
+    });
+  }
+
+  function destroyPdf() {
+    if (state.loadingTask) {
+      try {
+        state.loadingTask.destroy();
+      } catch (err) {
+        /* ignore */
+      }
+      state.loadingTask = null;
+    }
+    if (state.pdf) {
+      try {
+        state.pdf.destroy();
+      } catch (err) {
+        /* ignore */
+      }
+      state.pdf = null;
+    }
+  }
+
+  function openPdf(source) {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer) return Promise.resolve(null);
+    state.viewer = viewer;
+    ensureStylesheet(viewer.ownerDocument);
+    viewer.classList.add(ROOT_CLASS);
+    viewer.dataset.pdfReady = 'false';
+    state.renderToken += 1;
+    var token = state.renderToken;
+    destroyPdf();
+
+    if (!source) {
+      renderPlaceholder(viewer);
+      return Promise.resolve(viewer);
+    }
+
+    renderMessage(viewer, 'status', 'Opening paper', 'Rendering the PDF…');
+
+    return loadPdfJs()
+      .then(function (lib) {
+        if (token !== state.renderToken) return null;
+        var loadingTask = lib.getDocument({
+          url: source,
+          cMapUrl: CMAP_URL,
+          cMapPacked: true,
+          standardFontDataUrl: STANDARD_FONT_URL,
+        });
+        state.loadingTask = loadingTask;
+        return loadingTask.promise;
+      })
+      .then(function (pdf) {
+        if (!pdf || token !== state.renderToken) return null;
+        state.pdf = pdf;
+        return renderDocument(viewer, token);
+      })
+      .then(function () {
+        return viewer;
+      })
+      .catch(function (err) {
+        if (token !== state.renderToken) return viewer;
+        renderMessage(
+          viewer,
+          'status',
+          'Could not open paper',
+          err && err.message ? err.message : 'The PDF could not be rendered.'
+        );
+        return viewer;
+      });
+  }
+
+  function scheduleRerender() {
+    if (!state.pdf || !state.viewer) return;
+    if (state.resizeTimer) {
+      global.clearTimeout(state.resizeTimer);
+    }
+    state.resizeTimer = global.setTimeout(function () {
+      var width = availablePageWidth(state.viewer);
+      if (Math.abs(width - state.lastWidth) < 8) return;
+      state.renderToken += 1;
+      renderDocument(state.viewer, state.renderToken);
+    }, 120);
+  }
+
+  function watchResize(viewer) {
+    if (state.resizeObserver) {
+      state.resizeObserver.disconnect();
+    }
+    if (typeof global.ResizeObserver === 'function') {
+      state.resizeObserver = new global.ResizeObserver(function () {
+        scheduleRerender();
+      });
+      state.resizeObserver.observe(viewer);
+    } else {
+      global.addEventListener('resize', scheduleRerender);
+    }
+  }
+
+  function getWordSpans() {
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer) return [];
+    return Array.prototype.slice.call(viewer.querySelectorAll('.pdf-word'));
+  }
+
+  function mountPdfViewer(target, options) {
     var viewer = resolveViewer(target);
     if (!viewer) return null;
     ensureStylesheet(viewer.ownerDocument);
-    renderPlaceholder(viewer);
+    state.viewer = viewer;
+    viewer.classList.add(ROOT_CLASS);
+    watchResize(viewer);
+
+    var opts = options || {};
+    var source =
+      opts.src === undefined ? DEFAULT_PDF_URL : opts.src;
+    if (source) {
+      openPdf(source);
+    } else {
+      renderPlaceholder(viewer);
+    }
     return viewer;
   }
 
@@ -77,7 +472,10 @@
 
   var api = {
     mount: mountPdfViewer,
+    open: openPdf,
+    getWordSpans: getWordSpans,
     viewerId: VIEWER_ID,
+    defaultSrc: DEFAULT_PDF_URL,
   };
 
   global.PdfViewer = api;
