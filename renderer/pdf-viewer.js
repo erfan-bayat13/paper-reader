@@ -35,6 +35,10 @@
     annotationWatch: false,
     outline: [],
     currentPage: 1,
+    searchQuery: '',
+    searchMatches: [],
+    searchIndex: -1,
+    searchKeysBound: false,
   };
 
   function resolveViewer(target) {
@@ -112,6 +116,43 @@
     });
     toolbar.appendChild(outlineToggle);
 
+    var search = doc.createElement('div');
+    search.className = 'pdf-search';
+    search.setAttribute('role', 'search');
+
+    var input = doc.createElement('input');
+    input.type = 'search';
+    input.className = 'pdf-search-input';
+    input.id = 'pdf-search-input';
+    input.placeholder = 'Search in paper';
+    input.setAttribute('aria-label', 'Search in paper');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('spellcheck', 'false');
+    input.disabled = true;
+
+    var count = doc.createElement('span');
+    count.className = 'pdf-search-count';
+    count.id = 'pdf-search-count';
+    count.setAttribute('aria-live', 'polite');
+
+    var prev = doc.createElement('button');
+    prev.type = 'button';
+    prev.className = 'pdf-search-prev';
+    prev.textContent = 'Previous';
+    prev.disabled = true;
+
+    var next = doc.createElement('button');
+    next.type = 'button';
+    next.className = 'pdf-search-next';
+    next.textContent = 'Next';
+    next.disabled = true;
+
+    search.appendChild(input);
+    search.appendChild(count);
+    search.appendChild(prev);
+    search.appendChild(next);
+    toolbar.appendChild(search);
+
     return toolbar;
   }
 
@@ -129,8 +170,26 @@
     outlineHost.id = 'pdf-outline';
     outlineHost.className = 'pdf-outline-host';
     outlineHost.setAttribute('aria-label', 'Outline');
+    var results = doc.createElement('div');
+    results.className = 'pdf-search-results';
+    results.id = 'pdf-search-results';
+    results.hidden = true;
+    var resultsHeading = doc.createElement('p');
+    resultsHeading.className = 'pdf-search-results-heading';
+    resultsHeading.textContent = 'Matches';
+    results.appendChild(resultsHeading);
+    var list = doc.createElement('ol');
+    list.className = 'pdf-search-results-list';
+    list.id = 'pdf-search-results-list';
+    results.appendChild(list);
+
+    var main = doc.createElement('div');
+    main.className = 'pdf-viewer-main';
+    main.appendChild(results);
+    main.appendChild(pages);
+
     body.appendChild(outlineHost);
-    body.appendChild(pages);
+    body.appendChild(main);
     viewer.appendChild(body);
   }
 
@@ -141,6 +200,10 @@
     viewer.dataset.pageCount = String(state.pdf ? state.pdf.numPages : 0);
     bindHighlightSelection(viewer);
     applyStoredHighlights();
+    bindSearch(viewer);
+    if (state.searchQuery) {
+      applySearch(state.searchQuery, { jump: false });
+    }
     var pdf = state.pdf;
     if (!pdf) return Promise.resolve();
     return pdf.getOutline().then(function (outline) {
@@ -594,6 +657,199 @@
         return goToPage(pageNumber);
       });
     });
+  }
+
+  function searchApi() {
+    return global.PaperSearch;
+  }
+
+  function clearSearchMarks() {
+    getWordSpans().forEach(function (span) {
+      span.classList.remove('pdf-search-hit', 'is-current');
+      span.removeAttribute('data-match-index');
+    });
+  }
+
+  function updateSearchChrome(viewer) {
+    var input = viewer.querySelector('.pdf-search-input');
+    var count = viewer.querySelector('.pdf-search-count');
+    var prev = viewer.querySelector('.pdf-search-prev');
+    var next = viewer.querySelector('.pdf-search-next');
+    var ready = viewer.dataset.pdfReady === 'true';
+    if (input) {
+      input.disabled = !ready;
+      input.placeholder = ready ? 'Search in paper' : 'Open a paper to search';
+    }
+    var hasMatches = state.searchMatches.length > 0;
+    if (prev) prev.disabled = !hasMatches;
+    if (next) next.disabled = !hasMatches;
+    if (count) {
+      if (!state.searchQuery) count.textContent = '';
+      else if (!hasMatches) count.textContent = '0 / 0';
+      else count.textContent = state.searchIndex + 1 + ' / ' + state.searchMatches.length;
+    }
+  }
+
+  function renderSearchResults(viewer) {
+    var panel = viewer.querySelector('.pdf-search-results');
+    var list = viewer.querySelector('.pdf-search-results-list');
+    if (!panel || !list) return;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    var api = searchApi();
+    var query = api ? api.normalizeQuery(state.searchQuery) : '';
+    if (!query) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    if (!state.searchMatches.length) {
+      var empty = viewer.ownerDocument.createElement('li');
+      empty.className = 'pdf-search-results-empty';
+      empty.textContent = 'No matches';
+      list.appendChild(empty);
+      return;
+    }
+    var text = joinedWordText(getWordSpans());
+    state.searchMatches.forEach(function (match, index) {
+      var item = viewer.ownerDocument.createElement('li');
+      var button = viewer.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.className = 'pdf-search-result';
+      if (index === state.searchIndex) button.classList.add('is-current');
+      var meta = viewer.ownerDocument.createElement('span');
+      meta.className = 'pdf-search-result-meta';
+      meta.textContent = 'Match ' + (index + 1);
+      var snippet = viewer.ownerDocument.createElement('span');
+      snippet.className = 'pdf-search-result-snippet';
+      snippet.textContent = api.snippetAround(text, match.start, match.end, 46);
+      button.appendChild(meta);
+      button.appendChild(snippet);
+      button.addEventListener('click', function () {
+        jumpToMatch(index);
+      });
+      item.appendChild(button);
+      list.appendChild(item);
+    });
+  }
+
+  function markCurrentMatch() {
+    getWordSpans().forEach(function (span) {
+      span.classList.toggle(
+        'is-current',
+        span.classList.contains('pdf-search-hit') &&
+          Number(span.dataset.matchIndex) === state.searchIndex
+      );
+    });
+    var viewer = state.viewer || resolveViewer();
+    if (!viewer) return;
+    var current = viewer.querySelector('.pdf-word.pdf-search-hit.is-current');
+    if (current && current.scrollIntoView) {
+      current.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+    renderSearchResults(viewer);
+    updateSearchChrome(viewer);
+  }
+
+  function jumpToMatch(index) {
+    if (!state.searchMatches.length) return;
+    var count = state.searchMatches.length;
+    state.searchIndex = ((index % count) + count) % count;
+    markCurrentMatch();
+  }
+
+  function applySearch(query, options) {
+    var viewer = state.viewer || resolveViewer();
+    state.searchQuery = query == null ? '' : String(query);
+    state.searchMatches = [];
+    state.searchIndex = -1;
+    clearSearchMarks();
+    if (!viewer) return [];
+    var api = searchApi();
+    var normalized = api ? api.normalizeQuery(state.searchQuery) : '';
+    if (!normalized || viewer.dataset.pdfReady !== 'true') {
+      updateSearchChrome(viewer);
+      renderSearchResults(viewer);
+      return [];
+    }
+    var spans = getWordSpans();
+    var text = joinedWordText(spans);
+    state.searchMatches = api.findMatches(text, normalized);
+    var offsets = [];
+    var cursor = 0;
+    spans.forEach(function (span) {
+      var length = (span.textContent || '').length;
+      offsets.push({ start: cursor, end: cursor + length });
+      cursor += length + 1;
+    });
+    state.searchMatches.forEach(function (match, index) {
+      spans.forEach(function (span, spanIndex) {
+        if (offsets[spanIndex].start < match.end && match.start < offsets[spanIndex].end) {
+          span.classList.add('pdf-search-hit');
+          if (!span.dataset.matchIndex) span.dataset.matchIndex = String(index);
+        }
+      });
+    });
+    if (state.searchMatches.length) {
+      state.searchIndex = options && typeof options.index === 'number' ? options.index : 0;
+      if (!options || options.jump !== false) markCurrentMatch();
+      else {
+        renderSearchResults(viewer);
+        updateSearchChrome(viewer);
+      }
+    } else {
+      updateSearchChrome(viewer);
+      renderSearchResults(viewer);
+    }
+    return state.searchMatches.slice();
+  }
+
+  function bindSearch(viewer) {
+    var input = viewer.querySelector('.pdf-search-input');
+    var prev = viewer.querySelector('.pdf-search-prev');
+    var next = viewer.querySelector('.pdf-search-next');
+    if (input && input.dataset.bound !== '1') {
+      input.dataset.bound = '1';
+      if (state.searchQuery) input.value = state.searchQuery;
+      input.addEventListener('input', function () {
+        applySearch(input.value);
+      });
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          jumpToMatch(state.searchIndex + (event.shiftKey ? -1 : 1));
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          input.value = '';
+          applySearch('');
+        }
+      });
+    }
+    if (prev && prev.dataset.bound !== '1') {
+      prev.dataset.bound = '1';
+      prev.addEventListener('click', function () {
+        jumpToMatch(state.searchIndex - 1);
+      });
+    }
+    if (next && next.dataset.bound !== '1') {
+      next.dataset.bound = '1';
+      next.addEventListener('click', function () {
+        jumpToMatch(state.searchIndex + 1);
+      });
+    }
+    if (!state.searchKeysBound) {
+      state.searchKeysBound = true;
+      viewer.ownerDocument.addEventListener('keydown', function (event) {
+        if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'f') {
+          event.preventDefault();
+          var field = (state.viewer || viewer).querySelector('.pdf-search-input');
+          if (field && !field.disabled) {
+            field.focus();
+            field.select();
+          }
+        }
+      });
+    }
+    updateSearchChrome(viewer);
   }
 
   function getWordSpans() {
