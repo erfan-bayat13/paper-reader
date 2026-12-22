@@ -10,7 +10,7 @@ npm run tts:setup
 npm start
 ```
 
-`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay in the app's local data folder and are never committed. Enter them in Settings, not in the reader.
+`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader.
 
 ## Desktop build
 

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -38,9 +38,34 @@ function getAnnotationStore() {
   return annotationStore;
 }
 
+function keyCrypto() {
+  async function assertSecureStorage() {
+    const available = await safeStorage.isAsyncEncryptionAvailable();
+    const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : '';
+    if (!available || backend === 'basic_text') {
+      const error = new Error('Secure key storage is unavailable on this computer.');
+      error.code = 'SECURE_STORAGE_UNAVAILABLE';
+      throw error;
+    }
+  }
+
+  return {
+    encrypt: async function (plain) {
+      await assertSecureStorage();
+      const encrypted = await safeStorage.encryptStringAsync(String(plain));
+      return Buffer.from(encrypted).toString('base64');
+    },
+    decrypt: async function (encoded) {
+      await assertSecureStorage();
+      const unlocked = await safeStorage.decryptStringAsync(Buffer.from(String(encoded), 'base64'));
+      return unlocked && unlocked.result != null ? unlocked.result : unlocked;
+    },
+  };
+}
+
 function getSecretStore() {
   if (!secretStore) {
-    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE));
+    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE), keyCrypto());
   }
   return secretStore;
 }
@@ -64,7 +89,7 @@ function speechSlot(secrets, provider) {
 }
 
 async function synthesizeExternal(body) {
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
   const provider = String(body.provider || secrets.tts.provider || 'local');
   const slot = speechSlot(secrets, provider);
   const text = String(body.text || '');
@@ -586,7 +611,7 @@ ipcMain.handle('library:read-tts-text', (_event, id) => {
   return fs.readFileSync(textPath, 'utf8');
 });
 
-ipcMain.handle('providers:status', () => {
+ipcMain.handle('providers:status', async () => {
   return getSecretStore().publicStatus();
 });
 
@@ -594,13 +619,13 @@ ipcMain.handle('providers:catalog', () => {
   return catalog();
 });
 
-ipcMain.handle('providers:save', (_event, payload) => {
+ipcMain.handle('providers:save', async (_event, payload) => {
   return getSecretStore().save(payload);
 });
 
 ipcMain.handle('chat:ask', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
   const provider = secrets.chat.provider;
   const slot = (secrets.chat.providers && secrets.chat.providers[provider]) || {};
   try {
@@ -624,7 +649,7 @@ ipcMain.handle('chat:ask', async (_event, payload) => {
 
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
-  const secrets = getSecretStore().load();
+  const secrets = await getSecretStore().load();
   const provider = String(body.provider || secrets.tts.provider || 'local');
   if (provider !== 'local') {
     try {

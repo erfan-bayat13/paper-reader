@@ -61,6 +61,7 @@
     if (fields) fields.hidden = !needsFields;
     if (key) {
       key.hidden = !(spec && (spec.keyRequired || spec.id === 'custom'));
+      key.type = 'password';
       key.value = '';
       key.placeholder = slot.hasKey ? 'Key saved on this computer' : 'API key';
     }
@@ -108,8 +109,11 @@
     }
     return bridge.save(payload).then(function (next) {
       status = next || status;
+      var keyField = root.querySelector('[data-settings-key="' + group + '"]');
+      if (keyField) keyField.value = '';
       render();
-      setNote(group, 'Saved on this computer.', false);
+      var savedSlot = slotFor(group, groupStatus(group).provider);
+      setNote(group, savedSlot.hasKey ? 'Key saved on this computer.' : 'Saved on this computer.', false);
       global.document.dispatchEvent(new CustomEvent('paper-reader:providers', { detail: status }));
       if (group === 'speech') {
         global.document.dispatchEvent(new CustomEvent('paper-reader:tts-provider', { detail: status.tts }));
@@ -157,7 +161,11 @@
       input.placeholder = placeholder;
       input.setAttribute('data-settings-' + kind, group);
       input.setAttribute('aria-label', title + ' ' + label);
-      if (type === 'password') input.autocomplete = 'off';
+      input.spellcheck = false;
+      if (type === 'password') {
+        input.autocomplete = 'new-password';
+        input.setAttribute('autocapitalize', 'off');
+      }
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') saveGroup(group);
       });
