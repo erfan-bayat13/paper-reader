@@ -49,7 +49,7 @@ body {
 
 .app {
   display: grid;
-  grid-template-rows: var(--titlebar-height) minmax(0, 1fr);
+  grid-template-rows: var(--titlebar-height) auto minmax(0, 1fr);
   height: 100%;
 }
 

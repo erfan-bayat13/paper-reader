@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('paperReader', {
   },
   tts: {
     status: () => ipcRenderer.invoke('tts:status'),
+    catalog: () => ipcRenderer.invoke('tts:catalog'),
     synthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
   },
   library: {

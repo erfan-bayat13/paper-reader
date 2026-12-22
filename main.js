@@ -6,6 +6,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
+const voices = require('./tts/voices');
+const elevenlabs = require('./tts/elevenlabs');
 
 const WINDOW_BACKGROUND = '#f5f5f7';
 const PDF_EXTENSION = '.pdf';
@@ -319,6 +321,14 @@ ipcMain.handle('window:is-maximized', (event) => {
   return Boolean(windowFromEvent(event)?.isMaximized());
 });
 
+ipcMain.handle('tts:catalog', () => {
+  return {
+    backends: voices.BACKENDS,
+    voices: voices.listVoices(),
+    elevenLabsConfigured: elevenlabs.isConfigured(),
+  };
+});
+
 ipcMain.handle('tts:status', async () => {
   try {
     return await ttsRequest({ cmd: 'status' });
@@ -400,6 +410,24 @@ ipcMain.handle('library:read-pdf', (_event, id) => {
 
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
+  const selected = body.voiceId ? voices.getVoice(body.voiceId) : null;
+  if (selected && selected.backend === 'elevenlabs') {
+    try {
+      const result = await elevenlabs.synthesizeSpeech({
+        text: body.text,
+        voiceId: selected.voiceId,
+      });
+      return {
+        mimeType: result.mimeType,
+        audio: result.audio,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error && error.message ? error.message : 'ElevenLabs speech failed',
+      };
+    }
+  }
   try {
     return await ttsRequest({
       cmd: 'synthesize',

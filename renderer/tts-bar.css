@@ -1,0 +1,60 @@
+/* Read-aloud controls. Sits between the title bar and the workspace. */
+
+#tts-bar.tts-bar-root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  background: #f7f7f8;
+  border-bottom: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
+  user-select: none;
+}
+
+#tts-bar .tts-bar-label {
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#tts-bar .tts-bar-select,
+#tts-bar .tts-bar-button {
+  height: 24px;
+  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--text-primary, #1d1d1f);
+  font: inherit;
+  font-size: 12px;
+}
+
+#tts-bar .tts-bar-select {
+  padding: 0 6px;
+}
+
+#tts-bar .tts-bar-button {
+  padding: 0 8px;
+  cursor: default;
+}
+
+#tts-bar .tts-bar-button:disabled {
+  color: #8e8e93;
+}
+
+#tts-bar .tts-bar-button:focus-visible,
+#tts-bar .tts-bar-select:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.55);
+  outline-offset: 1px;
+}
+
+#tts-bar .tts-bar-status {
+  margin-left: auto;
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+}
+
+#tts-bar .tts-bar-status.is-error {
+  color: #b42318;
+}
