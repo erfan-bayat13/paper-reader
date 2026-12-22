@@ -1,0 +1,127 @@
+/* Colored highlight marks and the color picker shown while marking text. */
+
+.highlight-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 4px;
+  min-width: 0;
+}
+
+.highlight-toolbar-label {
+  color: var(--text-secondary, #6e6e73);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.highlight-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.highlight-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 50%;
+  background: var(--highlight-color, #ffe566);
+  cursor: pointer;
+}
+
+.highlight-swatch.is-selected,
+.highlight-custom.is-selected {
+  outline: 2px solid rgba(0, 122, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.highlight-swatch:focus-visible,
+.highlight-custom:focus-within,
+.highlight-clear:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.55);
+  outline-offset: 2px;
+}
+
+.highlight-custom {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  border: 1px dashed rgba(0, 0, 0, 0.28);
+  border-radius: 50%;
+  background:
+    conic-gradient(#ffe566, #b6e89a, #9fd4f5, #f7b6d2, #ffc48a, #ffe566);
+  cursor: pointer;
+}
+
+.highlight-custom-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.highlight-custom-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.highlight-status {
+  color: #8e8e93;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.highlight-palette {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.highlight-palette[hidden] {
+  display: none;
+}
+
+.highlight-clear {
+  margin: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-secondary, #6e6e73);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#pdf-viewer .textLayer .pdf-word.is-highlighted {
+  background: var(--highlight-color, #f8e7a0);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+@media (max-width: 1100px) {
+  .highlight-status {
+    display: none;
+  }
+}

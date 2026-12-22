@@ -240,6 +240,27 @@
     });
   }
 
+  function updateHighlight(id, patch) {
+    var found = null;
+    state.highlights = state.highlights.map(function (highlight) {
+      if (highlight.id !== id) {
+        return highlight;
+      }
+      found = Object.assign({}, highlight);
+      if (patch && typeof patch.color === 'string' && patch.color.trim()) {
+        found.color = patch.color.trim().slice(0, 32);
+      }
+      return found;
+    });
+    if (!found) {
+      return Promise.reject(new Error('Highlight not found'));
+    }
+    notify();
+    return persist().then(function () {
+      return clone(found);
+    });
+  }
+
   function removeHighlight(id) {
     state.highlights = state.highlights.filter(function (highlight) {
       return highlight.id !== id;
@@ -257,6 +278,7 @@
     updateNote: updateNote,
     removeNote: removeNote,
     addHighlight: addHighlight,
+    updateHighlight: updateHighlight,
     removeHighlight: removeHighlight,
     defaultPaperId: DEFAULT_PAPER_ID,
     localStorageKey: LOCAL_STORAGE_KEY,

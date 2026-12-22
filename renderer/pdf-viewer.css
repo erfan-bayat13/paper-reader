@@ -405,7 +405,7 @@
 }
 
 #pdf-viewer .textLayer .pdf-word.is-highlighted {
-  background: #f8e7a0;
+  background: var(--highlight-color, #f8e7a0);
   border-radius: 2px;
 }
 

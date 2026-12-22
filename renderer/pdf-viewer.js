@@ -293,6 +293,9 @@
     applyStoredHighlights();
     bindSearch(viewer);
     bindZoomControls(viewer);
+    if (global.PaperHighlights && typeof global.PaperHighlights.mount === 'function') {
+      global.PaperHighlights.mount();
+    }
     syncZoomUi(viewer);
     syncPageUi(viewer);
     if (state.searchQuery) {
@@ -1354,7 +1357,9 @@
         text: selected.text,
         start: selected.start,
         end: selected.end,
-        color: 'yellow',
+        color:
+          (global.PaperHighlights && global.PaperHighlights.getColor && global.PaperHighlights.getColor()) ||
+          'yellow',
       })
       .then(function () {
         var selection = global.getSelection && global.getSelection();
@@ -1370,6 +1375,8 @@
     spans.forEach(function (span) {
       span.classList.remove('is-highlighted');
       span.removeAttribute('data-highlight-id');
+      span.removeAttribute('data-color');
+      span.style.removeProperty('--highlight-color');
     });
     var store = global.AnnotationStorage;
     if (!store || !spans.length) {
@@ -1406,6 +1413,14 @@
         if (offsets[index].start < end && start < offsets[index].end) {
           span.classList.add('is-highlighted');
           span.dataset.highlightId = highlight.id;
+          var painted =
+            (global.PaperHighlights &&
+              global.PaperHighlights.resolveColor &&
+              global.PaperHighlights.resolveColor(highlight.color)) ||
+            highlight.color ||
+            '#ffe566';
+          span.dataset.color = painted;
+          span.style.setProperty('--highlight-color', painted);
         }
       });
     });
@@ -1466,6 +1481,29 @@
     },
     goToPage: goToPage,
     goToDestination: goToDestination,
+    highlightSelection: function (color) {
+      var selected = selectionOffsets();
+      var annotations = global.AnnotationStorage;
+      if (!selected || !annotations) {
+        return Promise.resolve(null);
+      }
+      return annotations
+        .addHighlight({
+          paperId: currentPaperId(),
+          text: selected.text,
+          start: selected.start,
+          end: selected.end,
+          color: color || 'yellow',
+        })
+        .then(function (highlight) {
+          var selection = global.getSelection && global.getSelection();
+          if (selection) {
+            selection.removeAllRanges();
+          }
+          syncHighlightButton();
+          return highlight;
+        });
+    },
     setZoom: setZoom,
     zoomIn: function () {
       return zoomBy(ZOOM_STEP);
