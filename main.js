@@ -10,6 +10,9 @@ const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
+const externalTts = require('./tts/external');
+const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
+const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
 
 const WINDOW_BACKGROUND = '#f7f7f5';
 const PDF_EXTENSION = '.pdf';
@@ -18,6 +21,8 @@ const PDF_EXTENSION = '.pdf';
 let mainWindow = null;
 /** @type {ReturnType<typeof createAnnotationStore> | null} */
 let annotationStore = null;
+/** @type {ReturnType<typeof createSecretStore> | null} */
+let secretStore = null;
 
 if (process.env.PAPER_READER_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.PAPER_READER_USER_DATA));
@@ -28,6 +33,67 @@ function getAnnotationStore() {
     annotationStore = createAnnotationStore(path.join(app.getPath('userData'), FILE_NAME));
   }
   return annotationStore;
+}
+
+function getSecretStore() {
+  if (!secretStore) {
+    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE));
+  }
+  return secretStore;
+}
+
+function audioPayload(result, text, engine, timing, words) {
+  const audio = result.audio;
+  return {
+    ok: true,
+    engine: engine,
+    voice: result.voice || '',
+    mimeType: result.mimeType || 'audio/mpeg',
+    audioBase64: Buffer.from(audio).toString('base64'),
+    timing: timing,
+    words: words || estimateWordTimings(text, result.duration || 0),
+  };
+}
+
+async function synthesizeExternal(body) {
+  const secrets = getSecretStore().load();
+  const provider = String(body.provider || secrets.tts.provider || 'local');
+  const text = String(body.text || '');
+  if (provider === 'elevenlabs') {
+    const apiKey = secrets.tts.elevenlabsKey || elevenlabs.readApiKey();
+    const result = await elevenlabs.synthesizeSpeechWithTimestamps({
+      text: text,
+      apiKey: apiKey,
+      voiceId: body.voiceId || elevenlabs.DEFAULT_VOICE_ID,
+    });
+    const aligned = timingsFromAlignment(text, result.alignment);
+    return audioPayload(
+      result,
+      text,
+      'elevenlabs',
+      aligned.length ? 'native' : 'estimated',
+      aligned.length ? aligned : estimateWordTimings(text, 0)
+    );
+  }
+  if (provider === 'openai') {
+    const result = await externalTts.synthesizeOpenAiSpeech({
+      text: text,
+      apiKey: secrets.tts.openaiKey,
+      voice: body.voice || secrets.tts.customVoice || 'alloy',
+    });
+    return audioPayload(result, text, 'openai', 'estimated', estimateWordTimings(text, 0));
+  }
+  if (provider === 'custom') {
+    const result = await externalTts.synthesizeCustomSpeech({
+      text: text,
+      url: secrets.tts.customUrl,
+      apiKey: secrets.tts.customKey,
+      voice: body.voice || secrets.tts.customVoice,
+    });
+    const words = Array.isArray(result.words) && result.words.length ? result.words : estimateWordTimings(text, 0);
+    return audioPayload(result, text, 'custom', result.words && result.words.length ? 'native' : 'estimated', words);
+  }
+  return null;
 }
 /** @type {import('child_process').ChildProcessWithoutNullStreams | null} */
 let ttsWorker = null;
@@ -489,8 +555,28 @@ ipcMain.handle('library:read-tts-text', (_event, id) => {
   return fs.readFileSync(textPath, 'utf8');
 });
 
+ipcMain.handle('providers:status', () => {
+  return getSecretStore().publicStatus();
+});
+
+ipcMain.handle('providers:save', (_event, payload) => {
+  return getSecretStore().save(payload);
+});
+
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
+  const secrets = getSecretStore().load();
+  const provider = String(body.provider || secrets.tts.provider || 'local');
+  if (provider !== 'local') {
+    try {
+      return await synthesizeExternal({ ...body, provider: provider });
+    } catch (error) {
+      return {
+        ok: false,
+        error: error && error.message ? error.message : 'External speech failed',
+      };
+    }
+  }
   const selected = body.voiceId ? voices.getVoice(body.voiceId) : null;
   if (selected && selected.backend === 'elevenlabs') {
     try {

@@ -35,6 +35,10 @@
     synthesisToken: 0,
     objectUrl: null,
     attaching: false,
+    chunks: [],
+    chunkIndex: 0,
+    ranges: [],
+    playId: 0,
   };
 
   function viewerEl() {
@@ -154,12 +158,20 @@
     var play = global.document.getElementById('tts-play');
     var pause = global.document.getElementById('tts-pause');
     var stop = global.document.getElementById('tts-stop');
-    if (play) play.disabled = state.playing && !state.paused;
-    if (pause) pause.disabled = !state.playing || state.paused;
+    var overlayPlay = global.document.getElementById('tts-overlay-play');
+    var overlayPause = global.document.getElementById('tts-overlay-pause');
+    var overlaySkip = global.document.getElementById('tts-overlay-skip');
+    var playing = state.playing && !state.paused;
+    if (play) play.disabled = playing;
+    if (pause) pause.disabled = !playing;
     if (stop) stop.disabled = !state.playing && state.activeIndex < 0;
+    if (overlayPlay) overlayPlay.disabled = playing;
+    if (overlayPause) overlayPause.disabled = !playing;
+    if (overlaySkip) overlaySkip.disabled = !state.playing && !state.paused && state.activeIndex < 0;
   }
 
-  function decodeWav(base64) {
+  function decodeAudio(result) {
+    var base64 = (result && (result.wavBase64 || result.audioBase64)) || '';
     var binary = global.atob(base64);
     var bytes = new Uint8Array(binary.length);
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -278,22 +290,43 @@
     var startIndex = fromIndex || 0;
     stopPlayback(false);
     var token = ++state.synthesisToken;
+    state.playId += 1;
     var ranges = sentenceRanges(startIndex);
+    state.ranges = ranges;
+    state.chunks = [];
+    state.chunkIndex = 0;
     setStatus('Synthesizing with ' + (engine ? engine.label : 'Kokoro') + '…');
     updateButtons();
 
     async function synthesizeRange(range) {
+      var provider = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
       var result = await tts.synthesize({
         text: rangeText(range),
         engine: state.engine || DEFAULT_ENGINE,
         voice: state.voice || DEFAULT_VOICE,
         speed: 1,
+        provider: provider || 'local',
       });
       if (!result || result.ok === false) {
         throw new Error((result && result.error) || 'Synthesis failed');
       }
-      var buffer = await decodeWav(result.wavBase64);
-      var timings = (result.words || []).map(function (word, i) {
+      var buffer = await decodeAudio(result);
+      var sourceWords = result.words || [];
+      if (!sourceWords.length) {
+        var parts = rangeText(range).split(/\s+/).filter(Boolean);
+        var span = parts.length ? buffer.duration / parts.length : buffer.duration;
+        sourceWords = parts.map(function (word, i) {
+          return { text: word, start: i * span, end: (i + 1) * span };
+        });
+        result.timing = result.timing || 'estimated';
+      } else if (sourceWords.every(function (word) { return !Number(word.end); })) {
+        var even = sourceWords.length ? buffer.duration / sourceWords.length : buffer.duration;
+        sourceWords = sourceWords.map(function (word, i) {
+          return { text: word.text, start: i * even, end: (i + 1) * even };
+        });
+        result.timing = 'estimated';
+      }
+      var timings = sourceWords.map(function (word, i) {
         return {
           text: word.text,
           start: Number(word.start) || 0,
@@ -317,7 +350,11 @@
             : chunk.result.engine === 'pocket'
               ? 'Pocket TTS'
               : chunk.result.engine;
-      setStatus(engineLabel + (speechSource === 'arxiv' ? ' · arXiv text' : ''));
+      setStatus(
+        engineLabel +
+          (speechSource === 'arxiv' ? ' · arXiv text' : '') +
+          (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
+      );
     }
 
     function waitForChunkEnd() {
@@ -329,20 +366,37 @@
       });
     }
 
-    try {
-      var nextChunk = synthesizeRange(ranges[0]);
-      for (var i = 0; i < ranges.length; i++) {
-        var chunk = await nextChunk;
-        if (token !== state.synthesisToken) return;
-        if (i + 1 < ranges.length) {
-          nextChunk = synthesizeRange(ranges[i + 1]);
+    async function playFrom(chunkIndex, offsetSeconds) {
+      var playId = state.playId;
+      var nextChunk = null;
+      for (var i = chunkIndex; i < ranges.length; i++) {
+        var chunk = state.chunks[i];
+        if (!chunk) {
+          chunk = nextChunk ? await nextChunk : await synthesizeRange(ranges[i]);
+          state.chunks[i] = chunk;
         }
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        if (i + 1 < ranges.length && !state.chunks[i + 1]) {
+          nextChunk = synthesizeRange(ranges[i + 1]);
+        } else {
+          nextChunk = null;
+        }
+        state.chunkIndex = i;
         playChunk(chunk);
+        if (i === chunkIndex && offsetSeconds) {
+          playBuffer(chunk.buffer, offsetSeconds);
+        }
         await waitForChunkEnd();
-        if (token !== state.synthesisToken) return;
+        if (token !== state.synthesisToken || playId !== state.playId) return;
       }
       stopPlayback(true);
       setStatus('Finished');
+    }
+
+    state.playFrom = playFrom;
+
+    try {
+      await playFrom(0, 0);
     } catch (error) {
       if (token !== state.synthesisToken) return;
       stopPlayback(true);
@@ -368,6 +422,41 @@
     if (!state.paused || !state.buffer) return;
     playBuffer(state.buffer, state.offset);
     setStatus('Reading');
+  }
+
+  function skipBack(seconds) {
+    var rewind = Number(seconds) || 15;
+    if (!state.chunks.length) {
+      startReading(0);
+      return;
+    }
+    var index = state.chunkIndex || 0;
+    var offset = currentTime();
+    var remaining = rewind;
+    while (index > 0 && offset < remaining) {
+      remaining -= offset;
+      index -= 1;
+      offset = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
+    }
+    var target = Math.max(0, offset - remaining);
+    var playId = ++state.playId;
+    if (typeof state.onChunkEnded === 'function') {
+      var finishChunk = state.onChunkEnded;
+      state.onChunkEnded = null;
+      finishChunk();
+    }
+    stopSource();
+    if (typeof state.playFrom === 'function') {
+      state.playFrom(index, target).catch(function (error) {
+        if (playId !== state.playId) return;
+        setStatus(error && error.message ? error.message : 'Could not rewind');
+      });
+    }
+  }
+
+  function togglePlay() {
+    if (state.paused) resumeReading();
+    else if (!state.playing) startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
   }
 
   function fillSelect(select, options, value) {
@@ -513,11 +602,52 @@
 
   function attachToolbar(viewer) {
     var host = global.document.getElementById('reader-tts');
-    if (!host || host.querySelector('.tts-toolbar')) return;
-    var bar = buildToolbar((viewer && viewer.ownerDocument) || global.document);
-    host.appendChild(bar);
-    refreshVoiceControls();
+    if (host && !host.querySelector('.tts-toolbar')) {
+      var bar = buildToolbar((viewer && viewer.ownerDocument) || global.document);
+      host.appendChild(bar);
+      refreshVoiceControls();
+    }
     updateButtons();
+  }
+
+  function attachOverlay(viewer) {
+    var root = viewer || viewerEl();
+    if (!root || root.querySelector('.tts-transport')) return;
+    var doc = root.ownerDocument;
+    var bar = doc.createElement('div');
+    bar.className = 'tts-transport';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Read aloud transport');
+
+    var skip = doc.createElement('button');
+    skip.type = 'button';
+    skip.id = 'tts-overlay-skip';
+    skip.textContent = '−15s';
+    skip.title = 'Skip back 15 seconds';
+    skip.setAttribute('aria-label', 'Skip back 15 seconds');
+    skip.addEventListener('click', function () {
+      skipBack(15);
+    });
+
+    var play = doc.createElement('button');
+    play.type = 'button';
+    play.id = 'tts-overlay-play';
+    play.textContent = 'Play';
+    play.setAttribute('aria-label', 'Play');
+    play.addEventListener('click', togglePlay);
+
+    var pause = doc.createElement('button');
+    pause.type = 'button';
+    pause.id = 'tts-overlay-pause';
+    pause.textContent = 'Pause';
+    pause.setAttribute('aria-label', 'Pause');
+    pause.disabled = true;
+    pause.addEventListener('click', pauseReading);
+
+    bar.appendChild(skip);
+    bar.appendChild(play);
+    bar.appendChild(pause);
+    root.appendChild(bar);
   }
 
   function syncViewer() {
@@ -585,6 +715,8 @@
   global.TtsHighlight = {
     mount: mount,
     start: startReading,
+    pause: pauseReading,
+    skipBack: skipBack,
     stop: function () {
       stopPlayback(true);
     },

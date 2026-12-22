@@ -200,6 +200,7 @@ body.library-closed #library-sidebar {
 .reader-tts,
 .reader-source,
 .reader-more,
+.reader-slot,
 #pdf-comment-margin {
   flex: 0 0 auto;
 }
