@@ -22,4 +22,10 @@ contextBridge.exposeInMainWorld('paperReader', {
     status: () => ipcRenderer.invoke('tts:status'),
     synthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
   },
+  library: {
+    list: () => ipcRenderer.invoke('library:list'),
+    importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),
+    importBytes: (payload) => ipcRenderer.invoke('library:import-bytes', payload),
+    readPdf: (id) => ipcRenderer.invoke('library:read-pdf', id),
+  },
 });

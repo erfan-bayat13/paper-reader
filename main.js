@@ -1,11 +1,13 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const WINDOW_BACKGROUND = '#f5f5f7';
+const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
@@ -88,6 +90,150 @@ function ttsRequest(payload) {
     ttsPending.set(id, { resolve, reject });
     worker.stdin.write(JSON.stringify({ ...payload, id }) + '\n');
   });
+}
+
+function libraryDir() {
+  return path.join(app.getPath('userData'), 'library');
+}
+
+function indexPath() {
+  return path.join(libraryDir(), 'index.json');
+}
+
+function ensureLibraryDir() {
+  fs.mkdirSync(libraryDir(), { recursive: true });
+}
+
+function isInsideLibrary(filePath) {
+  const resolved = path.resolve(filePath);
+  const root = path.resolve(libraryDir()) + path.sep;
+  return resolved.startsWith(root);
+}
+
+function paperFilePath(id) {
+  return path.join(libraryDir(), id + PDF_EXTENSION);
+}
+
+function readIndex() {
+  ensureLibraryDir();
+  try {
+    const raw = fs.readFileSync(indexPath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    const papers = Array.isArray(parsed && parsed.papers) ? parsed.papers : [];
+    return papers.filter((paper) => paper && typeof paper.id === 'string' && typeof paper.title === 'string');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function writeIndex(papers) {
+  ensureLibraryDir();
+  const payload = JSON.stringify({ papers }, null, 2);
+  const tempPath = indexPath() + '.tmp';
+  fs.writeFileSync(tempPath, payload, 'utf8');
+  fs.renameSync(tempPath, indexPath());
+}
+
+function titleFromName(name) {
+  const base = path.basename(String(name || 'Untitled'), PDF_EXTENSION).trim();
+  return base || 'Untitled';
+}
+
+function isPdfName(name) {
+  return path.extname(String(name || '')).toLowerCase() === PDF_EXTENSION;
+}
+
+function isPdfBuffer(buffer) {
+  if (!buffer || buffer.length < 5) {
+    return false;
+  }
+  return Buffer.from(buffer.subarray(0, 5)).toString('latin1') === '%PDF-';
+}
+
+function toBuffer(data) {
+  if (!data) {
+    return Buffer.alloc(0);
+  }
+  if (Buffer.isBuffer(data)) {
+    return data;
+  }
+  if (data instanceof ArrayBuffer) {
+    return Buffer.from(data);
+  }
+  if (ArrayBuffer.isView(data)) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  }
+  if (Array.isArray(data)) {
+    return Buffer.from(data);
+  }
+  return Buffer.alloc(0);
+}
+
+function publicPaper(paper) {
+  return {
+    id: paper.id,
+    title: paper.title,
+    originalName: paper.originalName,
+    importedAt: paper.importedAt,
+  };
+}
+
+function importPdfBuffer(originalName, buffer) {
+  if (!isPdfName(originalName)) {
+    throw new Error('Only PDF files can be imported.');
+  }
+  if (!isPdfBuffer(buffer)) {
+    throw new Error('The selected file is not a valid PDF.');
+  }
+
+  ensureLibraryDir();
+  const paper = {
+    id: crypto.randomUUID(),
+    title: titleFromName(originalName),
+    originalName: path.basename(originalName),
+    importedAt: new Date().toISOString(),
+  };
+  const destination = paperFilePath(paper.id);
+  if (!isInsideLibrary(destination)) {
+    throw new Error('Could not store the imported PDF.');
+  }
+  fs.writeFileSync(destination, buffer);
+
+  const papers = readIndex();
+  papers.push(paper);
+  writeIndex(papers);
+  return publicPaper(paper);
+}
+
+function importPdfFromPath(filePath) {
+  const resolved = path.resolve(filePath);
+  if (!isPdfName(resolved)) {
+    throw new Error('Only PDF files can be imported.');
+  }
+  const buffer = fs.readFileSync(resolved);
+  return importPdfBuffer(path.basename(resolved), buffer);
+}
+
+function findPaper(id) {
+  if (typeof id !== 'string' || !id) {
+    return null;
+  }
+  return readIndex().find((paper) => paper.id === id) || null;
+}
+
+function readPaperBytes(id) {
+  const paper = findPaper(id);
+  if (!paper) {
+    throw new Error('Paper not found.');
+  }
+  const filePath = paperFilePath(paper.id);
+  if (!isInsideLibrary(filePath) || !fs.existsSync(filePath)) {
+    throw new Error('Paper file is missing.');
+  }
+  return fs.readFileSync(filePath);
 }
 
 function createWindow() {
@@ -181,6 +327,55 @@ ipcMain.handle('tts:status', async () => {
   }
 });
 
+ipcMain.handle('library:list', () => {
+  return readIndex().map(publicPaper);
+});
+
+ipcMain.handle('library:import-pdfs', async (event) => {
+  const win = windowFromEvent(event);
+  const result = await dialog.showOpenDialog(win || undefined, {
+    title: 'Import PDF',
+    buttonLabel: 'Import',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+
+  if (result.canceled || !result.filePaths.length) {
+    return { canceled: true, papers: readIndex().map(publicPaper), imported: [], errors: [] };
+  }
+
+  const imported = [];
+  const errors = [];
+  for (const filePath of result.filePaths) {
+    try {
+      imported.push(importPdfFromPath(filePath));
+    } catch (error) {
+      errors.push({
+        name: path.basename(filePath),
+        message: error && error.message ? error.message : 'Import failed.',
+      });
+    }
+  }
+
+  return {
+    canceled: false,
+    papers: readIndex().map(publicPaper),
+    imported,
+    errors,
+  };
+});
+
+ipcMain.handle('library:import-bytes', (_event, payload) => {
+  const name = payload && payload.name;
+  const buffer = toBuffer(payload && payload.data);
+  return importPdfBuffer(name, buffer);
+});
+
+ipcMain.handle('library:read-pdf', (_event, id) => {
+  const bytes = readPaperBytes(id);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+});
+
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
   try {
@@ -200,6 +395,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
 });
 
 app.whenReady().then(() => {
+  ensureLibraryDir();
   createWindow();
 
   app.on('activate', () => {

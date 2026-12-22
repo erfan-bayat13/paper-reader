@@ -29,6 +29,8 @@
     resizeObserver: null,
     resizeTimer: 0,
     lastWidth: 0,
+    blobUrl: null,
+    openPaper: null,
   };
 
   function resolveViewer(target) {
@@ -364,7 +366,47 @@
     }
   }
 
+  function revokeBlobUrl() {
+    if (state.blobUrl) {
+      global.URL.revokeObjectURL(state.blobUrl);
+      state.blobUrl = null;
+    }
+  }
+
+  function openLibraryPaper(paper) {
+    var api = global.paperReader && global.paperReader.library;
+    if (!api || typeof api.readPdf !== 'function') {
+      var viewer = state.viewer || resolveViewer();
+      if (viewer) {
+        renderMessage(viewer, 'status', 'Could not open paper', 'This paper could not be opened.');
+      }
+      return Promise.resolve(viewer);
+    }
+    state.openPaper = paper;
+    return api.readPdf(paper.id).then(function (data) {
+      var bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data || []);
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      revokeBlobUrl();
+      state.blobUrl = global.URL.createObjectURL(blob);
+      return openPdf(state.blobUrl);
+    }).catch(function (err) {
+      var viewer = state.viewer || resolveViewer();
+      if (viewer) {
+        renderMessage(
+          viewer,
+          'status',
+          'Could not open paper',
+          err && err.message ? err.message : 'This paper could not be opened.'
+        );
+      }
+      return viewer;
+    });
+  }
+
   function openPdf(source) {
+    if (source && typeof source === 'object' && source.id) {
+      return openLibraryPaper(source);
+    }
     var viewer = state.viewer || resolveViewer();
     if (!viewer) return Promise.resolve(null);
     state.viewer = viewer;
@@ -376,6 +418,7 @@
     destroyPdf();
 
     if (!source) {
+      state.openPaper = null;
       renderPlaceholder(viewer);
       return Promise.resolve(viewer);
     }
