@@ -12,15 +12,15 @@
     <link rel="stylesheet" href="tts-bar.css" />
     <link rel="stylesheet" href="library-sidebar.css" />
     <link rel="stylesheet" href="pdf-viewer.css" />
-    <link rel="stylesheet" href="outline-panel.css" />
     <link rel="stylesheet" href="notes-panel.css" />
     <link rel="stylesheet" href="tts-highlight.css" />
     <link rel="stylesheet" href="highlights.css" />
     <link rel="stylesheet" href="passage-comments.css" />
     <link rel="stylesheet" href="citation-details.css" />
     <link rel="stylesheet" href="moonlight.css" />
+    <link rel="stylesheet" href="reader-slots.css" />
   </head>
-  <body>
+  <body class="library-closed">
     <div class="app">
       <header class="titlebar" id="titlebar">
         <div class="traffic-lights" role="group" aria-label="Window">
@@ -28,27 +28,79 @@
           <button type="button" class="traffic-light minimize" id="window-minimize" aria-label="Minimize"></button>
           <button type="button" class="traffic-light maximize" id="window-maximize" aria-label="Zoom"></button>
         </div>
+        <button type="button" class="library-toggle" id="library-toggle" aria-pressed="false" aria-controls="library-sidebar">
+          Library
+        </button>
         <h1 class="titlebar-title">Paper Reader</h1>
       </header>
 
-      <div id="tts-bar" class="tts-bar"></div>
-
       <main class="workspace" id="workspace">
-        <aside id="library-sidebar" class="region region-library" aria-label="Library"></aside>
+        <nav class="activity-rail" id="activity-rail" aria-label="Library rail">
+          <button type="button" class="rail-button" id="rail-library" aria-pressed="false" aria-controls="library-sidebar" title="Library" aria-label="Library">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 5.5h9.5A2.5 2.5 0 0 1 17 8v11.5H7.5A2.5 2.5 0 0 1 5 17V5.5Z"></path>
+              <path d="M8 5.5V17"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-button" id="rail-folders" aria-pressed="false" aria-controls="library-sidebar" title="Folders" aria-label="Folders">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4.5 8.5h5l1.5 2H19.5v8H4.5v-10Z"></path>
+              <path d="M4.5 8.5V6.5h4l1.2 2"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-button" id="rail-tools" aria-pressed="false" aria-controls="pdf-viewer" title="Search, zoom, and page" aria-label="Search, zoom, and page">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="5.5"></circle>
+              <path d="M15.2 15.2 19 19"></path>
+            </svg>
+          </button>
+        </nav>
+        <aside id="library-sidebar" class="region region-library" aria-label="Library" hidden></aside>
         <section id="pdf-viewer" class="region region-pdf" aria-label="PDF viewer"></section>
-        <aside id="notes-panel" class="region region-notes" aria-label="Notes"></aside>
+        <aside id="reader-sidebar" class="region reader-sidebar" aria-label="Read aloud">
+          <div id="reader-tts" class="reader-tts"></div>
+          <section id="reader-external-tts" class="reader-slot" aria-label="Speech provider"></section>
+          <section id="reader-chat" class="reader-slot" aria-label="Paper chat"></section>
+          <section class="reader-source" id="reader-source" hidden>
+            <p class="reader-source-label">Read aloud from</p>
+            <div class="reader-source-choices" role="group" aria-label="Read aloud source">
+              <button type="button" class="reader-source-btn" data-tts-source="pdf" aria-pressed="true">PDF text</button>
+              <button type="button" class="reader-source-btn" data-tts-source="arxiv" aria-pressed="false">arXiv text</button>
+            </div>
+          </section>
+          <aside id="pdf-comment-margin" class="pdf-comment-margin" aria-label="Comments" hidden></aside>
+          <div class="reader-more">
+            <div class="reader-more-toggles">
+              <button type="button" class="reader-more-toggle" id="reader-more-toggle" aria-expanded="false" aria-controls="reader-more-panel">
+                Notes
+              </button>
+              <button type="button" class="reader-more-toggle" id="reader-details-toggle" aria-expanded="false" aria-controls="reader-details-panel">
+                Details
+              </button>
+            </div>
+            <div id="reader-more-panel" class="reader-more-panel" hidden>
+              <aside id="notes-panel" class="region-notes" aria-label="Notes"></aside>
+            </div>
+            <div id="reader-details-panel" class="reader-details-panel" hidden>
+              <div id="citation-host" class="citation-host"></div>
+              <div id="tts-bar" class="tts-bar"></div>
+            </div>
+          </div>
+        </aside>
       </main>
     </div>
 
     <script src="chrome.js"></script>
+    <script src="reader-chrome.js"></script>
     <script src="tts-bar.js"></script>
     <script src="annotation-storage.js"></script>
     <script src="library-sidebar.js"></script>
     <script src="paper-search.js"></script>
     <script src="pdf-viewer.js"></script>
-    <script src="outline-panel.js"></script>
     <script src="notes-panel.js"></script>
     <script src="tts-highlight.js"></script>
+    <script src="external-tts.js"></script>
+    <script src="paper-chat.js"></script>
     <script src="highlights.js"></script>
     <script src="passage-comments.js"></script>
     <script src="citation-extract.js"></script>

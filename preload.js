@@ -23,11 +23,20 @@ contextBridge.exposeInMainWorld('paperReader', {
     catalog: () => ipcRenderer.invoke('tts:catalog'),
     synthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
   },
+  providers: {
+    status: () => ipcRenderer.invoke('providers:status'),
+    save: (payload) => ipcRenderer.invoke('providers:save', payload),
+  },
+  chat: {
+    ask: (payload) => ipcRenderer.invoke('chat:ask', payload),
+  },
   library: {
     list: () => ipcRenderer.invoke('library:list'),
     importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),
     importBytes: (payload) => ipcRenderer.invoke('library:import-bytes', payload),
     readPdf: (id) => ipcRenderer.invoke('library:read-pdf', id),
+    importArxiv: (id) => ipcRenderer.invoke('library:import-arxiv', id),
+    readTtsText: (id) => ipcRenderer.invoke('library:read-tts-text', id),
   },
   annotations: {
     load: () => ipcRenderer.invoke('annotations:load'),

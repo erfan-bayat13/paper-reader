@@ -102,6 +102,65 @@ async function synthesizeSpeech(options) {
   };
 }
 
+async function synthesizeSpeechWithTimestamps(options) {
+  const opts = options || {};
+  const apiKey = typeof opts.apiKey === 'string' ? opts.apiKey.trim() : readApiKey(opts.env);
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const voiceId = opts.voiceId || DEFAULT_VOICE_ID;
+  const modelId = opts.modelId || DEFAULT_MODEL_ID;
+  const outputFormat = opts.outputFormat || DEFAULT_OUTPUT_FORMAT;
+  const baseUrl = opts.baseUrl || DEFAULT_BASE_URL;
+  const text = String(opts.text || '').trim();
+
+  if (!apiKey) {
+    throw makeError(
+      'ElevenLabs API key is not configured. Enter a key in the listening panel.',
+      'ELEVENLABS_KEY_MISSING'
+    );
+  }
+  if (!text) {
+    throw makeError('Text is required.', 'TTS_TEXT_REQUIRED');
+  }
+  if (text.length > MAX_TEXT_LENGTH) {
+    throw makeError('Text is too long for a single ElevenLabs request.', 'TTS_TEXT_TOO_LONG');
+  }
+
+  const url =
+    baseUrl.replace(/\/$/, '') +
+    '/v1/text-to-speech/' +
+    encodeURIComponent(voiceId) +
+    '/with-timestamps?output_format=' +
+    encodeURIComponent(outputFormat);
+
+  const response = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      text: text,
+      model_id: modelId,
+    }),
+  });
+
+  if (!response || !response.ok) {
+    return synthesizeSpeech(opts);
+  }
+
+  const payload = await response.json();
+  const audio = Buffer.from(String(payload.audio_base64 || ''), 'base64');
+  if (!audio.length) {
+    throw makeError('ElevenLabs returned empty audio.', 'ELEVENLABS_EMPTY_AUDIO');
+  }
+  return {
+    mimeType: 'audio/mpeg',
+    audio: audio,
+    alignment: payload.alignment || payload.normalized_alignment || null,
+  };
+}
+
 module.exports = {
   DEFAULT_BASE_URL,
   DEFAULT_MODEL_ID,
@@ -111,4 +170,5 @@ module.exports = {
   readApiKey,
   isConfigured,
   synthesizeSpeech,
+  synthesizeSpeechWithTimestamps,
 };

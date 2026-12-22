@@ -7,16 +7,24 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 const { collectAnnotations, writeExport } = require('./lib/export-annotations');
+const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
+const externalTts = require('./tts/external');
+const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
+const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
+const { askPaper } = require('./lib/paper-chat');
+const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
 
-const WINDOW_BACKGROUND = '#f4f6f8';
+const WINDOW_BACKGROUND = '#f7f7f5';
 const PDF_EXTENSION = '.pdf';
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 /** @type {ReturnType<typeof createAnnotationStore> | null} */
 let annotationStore = null;
+/** @type {ReturnType<typeof createSecretStore> | null} */
+let secretStore = null;
 
 if (process.env.PAPER_READER_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.PAPER_READER_USER_DATA));
@@ -28,6 +36,67 @@ function getAnnotationStore() {
   }
   return annotationStore;
 }
+
+function getSecretStore() {
+  if (!secretStore) {
+    secretStore = createSecretStore(path.join(app.getPath('userData'), SECRETS_FILE));
+  }
+  return secretStore;
+}
+
+function audioPayload(result, text, engine, timing, words) {
+  const audio = result.audio;
+  return {
+    ok: true,
+    engine: engine,
+    voice: result.voice || '',
+    mimeType: result.mimeType || 'audio/mpeg',
+    audioBase64: Buffer.from(audio).toString('base64'),
+    timing: timing,
+    words: words || estimateWordTimings(text, result.duration || 0),
+  };
+}
+
+async function synthesizeExternal(body) {
+  const secrets = getSecretStore().load();
+  const provider = String(body.provider || secrets.tts.provider || 'local');
+  const text = String(body.text || '');
+  if (provider === 'elevenlabs') {
+    const apiKey = secrets.tts.elevenlabsKey || elevenlabs.readApiKey();
+    const result = await elevenlabs.synthesizeSpeechWithTimestamps({
+      text: text,
+      apiKey: apiKey,
+      voiceId: body.voiceId || elevenlabs.DEFAULT_VOICE_ID,
+    });
+    const aligned = timingsFromAlignment(text, result.alignment);
+    return audioPayload(
+      result,
+      text,
+      'elevenlabs',
+      aligned.length ? 'native' : 'estimated',
+      aligned.length ? aligned : estimateWordTimings(text, 0)
+    );
+  }
+  if (provider === 'openai') {
+    const result = await externalTts.synthesizeOpenAiSpeech({
+      text: text,
+      apiKey: secrets.tts.openaiKey,
+      voice: body.voice || secrets.tts.customVoice || 'alloy',
+    });
+    return audioPayload(result, text, 'openai', 'estimated', estimateWordTimings(text, 0));
+  }
+  if (provider === 'custom') {
+    const result = await externalTts.synthesizeCustomSpeech({
+      text: text,
+      url: secrets.tts.customUrl,
+      apiKey: secrets.tts.customKey,
+      voice: body.voice || secrets.tts.customVoice,
+    });
+    const words = Array.isArray(result.words) && result.words.length ? result.words : estimateWordTimings(text, 0);
+    return audioPayload(result, text, 'custom', result.words && result.words.length ? 'native' : 'estimated', words);
+  }
+  return null;
+}
 /** @type {import('child_process').ChildProcessWithoutNullStreams | null} */
 let ttsWorker = null;
 let ttsBuffer = '';
@@ -35,12 +104,31 @@ let ttsNextId = 1;
 /** @type {Map<number, {resolve: Function, reject: Function}>} */
 const ttsPending = new Map();
 
+function runtimeRoots() {
+  return {
+    appRoot: app.isPackaged ? path.dirname(app.getPath('exe')) : __dirname,
+    resourcesPath: process.resourcesPath,
+    userData: app.getPath('userData'),
+    execDir: path.dirname(process.execPath),
+    platform: process.platform,
+    envPython: process.env.PAPER_READER_PYTHON,
+    envModels: process.env.PAPER_READER_TTS_MODELS,
+  };
+}
+
 function pythonPath() {
-  const venv = path.join(__dirname, '.venv', 'bin', 'python');
-  if (fs.existsSync(venv)) {
-    return venv;
-  }
-  return 'python3';
+  return resolvePython(runtimeRoots());
+}
+
+function ttsWorkerPath() {
+  return resolveTtsWorker({
+    appRoot: __dirname,
+    resourcesPath: app.isPackaged ? process.resourcesPath : '',
+  });
+}
+
+function ttsModelsDir() {
+  return resolveModelsDir(runtimeRoots());
 }
 
 function rejectAllTts(error) {
@@ -54,12 +142,13 @@ function ensureTtsWorker() {
   if (ttsWorker && !ttsWorker.killed) {
     return ttsWorker;
   }
-  const worker = spawn(pythonPath(), [path.join(__dirname, 'tts', 'engine.py')], {
-    cwd: __dirname,
+  const workerFile = ttsWorkerPath();
+  const worker = spawn(pythonPath(), [workerFile], {
+    cwd: path.dirname(path.dirname(workerFile)),
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      PAPER_READER_TTS_MODELS: path.join(__dirname, 'models'),
+      PAPER_READER_TTS_MODELS: ttsModelsDir(),
       PYTHONUNBUFFERED: '1',
     },
   });
@@ -195,7 +284,54 @@ function publicPaper(paper) {
     title: paper.title,
     originalName: paper.originalName,
     importedAt: paper.importedAt,
+    arxivId: paper.arxivId || '',
+    hasArxivText: Boolean(paper.hasArxivText),
   };
+}
+
+function paperTextPath(id) {
+  return path.join(libraryDir(), id + '.txt');
+}
+
+async function fetchBuffer(url) {
+  const response = await fetch(url, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'PaperReader/0.1' },
+  });
+  if (!response.ok) {
+    throw new Error('Could not fetch ' + url);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function importArxivPaper(rawId) {
+  const arxivId = parseArxivId(rawId);
+  if (!arxivId) {
+    throw new Error('Enter an arXiv id or URL.');
+  }
+  const pdfBuffer = await fetchBuffer('https://arxiv.org/pdf/' + arxivId + '.pdf');
+  const paper = importPdfBuffer(arxivId.replace('/', '-') + '.pdf', pdfBuffer);
+  let hasArxivText = false;
+  try {
+    const htmlBuffer = await fetchBuffer('https://arxiv.org/html/' + arxivId);
+    const text = extractArxivText(htmlBuffer.toString('utf8'));
+    if (text.length > 40) {
+      fs.writeFileSync(paperTextPath(paper.id), text, 'utf8');
+      hasArxivText = true;
+    }
+  } catch (_error) {
+    hasArxivText = false;
+  }
+  const papers = readIndex();
+  const stored = papers.find((entry) => entry.id === paper.id);
+  if (stored) {
+    stored.arxivId = arxivId;
+    stored.hasArxivText = hasArxivText;
+    stored.title = stored.title && stored.title !== arxivId.replace('/', '-') ? stored.title : arxivId;
+    writeIndex(papers);
+    return publicPaper(stored);
+  }
+  return paper;
 }
 
 function importPdfBuffer(originalName, buffer) {
@@ -255,8 +391,8 @@ function readPaperBytes(id) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: 1440,
+    height: 900,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -425,8 +561,69 @@ ipcMain.handle('library:read-pdf', (_event, id) => {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 });
 
+ipcMain.handle('library:import-arxiv', async (_event, rawId) => {
+  return importArxivPaper(rawId);
+});
+
+ipcMain.handle('library:read-tts-text', (_event, id) => {
+  const paper = findPaper(id);
+  if (!paper || !paper.hasArxivText) {
+    return '';
+  }
+  const textPath = paperTextPath(paper.id);
+  if (!isInsideLibrary(textPath) || !fs.existsSync(textPath)) {
+    return '';
+  }
+  return fs.readFileSync(textPath, 'utf8');
+});
+
+ipcMain.handle('providers:status', () => {
+  return getSecretStore().publicStatus();
+});
+
+ipcMain.handle('providers:save', (_event, payload) => {
+  return getSecretStore().save(payload);
+});
+
+ipcMain.handle('chat:ask', async (_event, payload) => {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  const secrets = getSecretStore().load();
+  try {
+    const answer = await askPaper({
+      question: body.question,
+      paperText: body.paperText,
+      history: body.history,
+      provider: secrets.chat.provider,
+      openaiKey: secrets.chat.openaiKey,
+      customUrl: secrets.chat.customUrl,
+      customKey: secrets.chat.customKey,
+      model: secrets.chat.model,
+      ollamaUrl: secrets.chat.ollamaUrl,
+      ollamaModel: secrets.chat.ollamaModel,
+    });
+    return { ok: true, answer: answer };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error && error.message ? error.message : 'Chat failed',
+    };
+  }
+});
+
 ipcMain.handle('tts:synthesize', async (_event, payload) => {
   const body = payload && typeof payload === 'object' ? payload : {};
+  const secrets = getSecretStore().load();
+  const provider = String(body.provider || secrets.tts.provider || 'local');
+  if (provider !== 'local') {
+    try {
+      return await synthesizeExternal({ ...body, provider: provider });
+    } catch (error) {
+      return {
+        ok: false,
+        error: error && error.message ? error.message : 'External speech failed',
+      };
+    }
+  }
   const selected = body.voiceId ? voices.getVoice(body.voiceId) : null;
   if (selected && selected.backend === 'elevenlabs') {
     try {

@@ -7,12 +7,44 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "tts:setup": "bash scripts/setup-tts.sh",
-    "test:tts": ".venv/bin/python -m unittest tts.test_align",
-    "export": "node scripts/export-notes-and-highlights.js"
+    "tts:setup": "node scripts/setup-tts.js",
+    "test:tts": "node scripts/run-tts-tests.js",
+    "export": "node scripts/export-notes-and-highlights.js",
+    "dist": "node scripts/dist.js",
+    "dist:linux": "node scripts/dist.js linux",
+    "dist:mac": "node scripts/dist.js mac",
+    "dist:win": "node scripts/dist.js win"
+  },
+  "build": {
+    "appId": "app.paperreader.desktop",
+    "productName": "Paper Reader",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "annotation-store.js",
+      "lib/**/*",
+      "renderer/**/*",
+      "tts/*.js",
+      "package.json"
+    ],
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Education"
+    },
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.education"
+    },
+    "win": {
+      "target": ["nsis"]
+    }
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "pdfjs-dist": "^4.10.38"

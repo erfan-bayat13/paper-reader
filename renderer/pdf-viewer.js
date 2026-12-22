@@ -31,6 +31,7 @@
     resizeObserver: null,
     resizeTimer: 0,
     lastWidth: 0,
+    refitting: false,
     blobUrl: null,
     openPaper: null,
     openingLibrary: false,
@@ -192,21 +193,6 @@
     highlightButton.addEventListener('click', saveSelectionHighlight);
     toolbar.appendChild(highlightButton);
 
-    var outlineToggle = doc.createElement('button');
-    outlineToggle.type = 'button';
-    outlineToggle.className = 'pdf-viewer-outline-toggle';
-    outlineToggle.setAttribute('aria-pressed', 'true');
-    outlineToggle.setAttribute('aria-controls', 'pdf-outline');
-    outlineToggle.textContent = 'Outline';
-    outlineToggle.addEventListener('click', function () {
-      var viewer = state.viewer || resolveViewer();
-      if (!viewer) return;
-      var open = viewer.classList.toggle('pdf-viewer-outline-collapsed') === false;
-      outlineToggle.setAttribute('aria-pressed', open ? 'true' : 'false');
-      emitViewer('pdf-viewer:outlinetoggle', { open: open });
-    });
-    toolbar.appendChild(outlineToggle);
-
     var search = doc.createElement('div');
     search.className = 'pdf-search';
     search.setAttribute('role', 'search');
@@ -229,13 +215,17 @@
     var prev = doc.createElement('button');
     prev.type = 'button';
     prev.className = 'pdf-search-prev';
-    prev.textContent = 'Previous';
+    prev.textContent = 'Prev';
+    prev.title = 'Previous match';
+    prev.setAttribute('aria-label', 'Previous match');
     prev.disabled = true;
 
     var next = doc.createElement('button');
     next.type = 'button';
     next.className = 'pdf-search-next';
     next.textContent = 'Next';
+    next.title = 'Next match';
+    next.setAttribute('aria-label', 'Next match');
     next.disabled = true;
 
     search.appendChild(input);
@@ -257,10 +247,6 @@
     var doc = viewer.ownerDocument;
     var body = doc.createElement('div');
     body.className = 'pdf-viewer-body';
-    var outlineHost = doc.createElement('aside');
-    outlineHost.id = 'pdf-outline';
-    outlineHost.className = 'pdf-outline-host';
-    outlineHost.setAttribute('aria-label', 'Outline');
     var results = doc.createElement('div');
     results.className = 'pdf-search-results';
     results.id = 'pdf-search-results';
@@ -279,19 +265,28 @@
     main.appendChild(results);
     main.appendChild(pages);
 
-    var commentsHost = doc.createElement('aside');
-    commentsHost.id = 'pdf-comment-margin';
-    commentsHost.className = 'pdf-comment-margin';
-    commentsHost.setAttribute('aria-label', 'Comments');
-
-    body.appendChild(outlineHost);
     body.appendChild(main);
-    body.appendChild(commentsHost);
     viewer.appendChild(body);
   }
 
   function finishDocumentRender(viewer) {
-    state.lastWidth = availablePageWidth(viewer);
+    var pages = viewer.querySelector('.pdf-viewer-pages');
+    var page = viewer.querySelector('.pdf-page');
+    var available = availablePageWidth(viewer);
+    if (
+      !state.refitting &&
+      (state.fitMode === 'width' || state.fitMode === 'page') &&
+      page &&
+      pages &&
+      page.getBoundingClientRect().width > available + 1
+    ) {
+      state.refitting = true;
+      return rerenderKeepingPage().then(function () {
+        state.refitting = false;
+      });
+    }
+    state.refitting = false;
+    state.lastWidth = available;
     updatePageStatus(viewer);
     viewer.dataset.pdfReady = 'true';
     viewer.dataset.pageCount = String(state.pdf ? state.pdf.numPages : 0);
@@ -359,8 +354,12 @@
 
   function availablePageWidth(viewer) {
     var pages = viewer.querySelector('.pdf-viewer-pages');
-    var width = pages ? pages.clientWidth : viewer.clientWidth;
-    return Math.max(240, width - PAGE_GAP_PADDING);
+    if (!pages) return Math.max(240, viewer.clientWidth - PAGE_GAP_PADDING);
+    var style = global.getComputedStyle(pages);
+    var padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    var scrollbar = Math.max(0, pages.offsetWidth - pages.clientWidth);
+    var gutter = scrollbar > 0 ? 0 : 16;
+    return Math.max(240, pages.clientWidth - padding - gutter);
   }
 
   function clamp(value, min, max) {
@@ -404,6 +403,9 @@
       scale = availablePageWidth(viewer) / base.width;
     } else {
       scale = state.zoom;
+    }
+    if (state.fitMode === 'width' || state.fitMode === 'page') {
+      scale = Math.floor(scale * 100) / 100;
     }
     scale = clamp(roundZoom(scale), ZOOM_MIN, ZOOM_MAX);
     state.zoom = scale;
@@ -762,6 +764,8 @@
         scheduleRerender();
       });
       state.resizeObserver.observe(viewer);
+      var pages = viewer.querySelector('.pdf-viewer-pages');
+      if (pages) state.resizeObserver.observe(pages);
     } else {
       global.addEventListener('resize', scheduleRerender);
     }
@@ -1272,6 +1276,10 @@
           event.preventDefault();
           var field = (state.viewer || viewer).querySelector('.pdf-search-input');
           if (field && !field.disabled) {
+            field.ownerDocument.body.classList.add('search-open');
+            field.ownerDocument.body.classList.add('tools-open');
+            var tools = field.ownerDocument.getElementById('rail-tools');
+            if (tools) tools.setAttribute('aria-pressed', 'true');
             field.focus();
             field.select();
           }
@@ -1479,6 +1487,9 @@
     open: openPdf,
     getWordSpans: getWordSpans,
     currentPaperId: currentPaperId,
+    currentPaper: function () {
+      return state.openPaper;
+    },
     getDocument: function () {
       return state.pdf;
     },

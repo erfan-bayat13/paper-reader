@@ -415,6 +415,24 @@
     actions.appendChild(importButton);
     header.appendChild(actions);
 
+    var arxivForm = doc.createElement('form');
+    arxivForm.className = 'library-arxiv-form';
+    var arxivInput = doc.createElement('input');
+    arxivInput.type = 'text';
+    arxivInput.className = 'library-arxiv-input';
+    arxivInput.placeholder = 'arXiv link or id';
+    arxivInput.setAttribute('aria-label', 'arXiv link or id');
+    var arxivButton = doc.createElement('button');
+    arxivButton.type = 'submit';
+    arxivButton.className = 'library-sidebar-import';
+    arxivButton.textContent = 'Open';
+    arxivForm.appendChild(arxivInput);
+    arxivForm.appendChild(arxivButton);
+    arxivForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      importArxiv(arxivInput.value);
+    });
+
     var foldersSection = doc.createElement('div');
     foldersSection.className = 'library-sidebar-section';
     var foldersLabel = doc.createElement('p');
@@ -507,6 +525,7 @@
 
     while (sidebar.firstChild) sidebar.removeChild(sidebar.firstChild);
     sidebar.appendChild(header);
+    sidebar.appendChild(arxivForm);
     sidebar.appendChild(foldersSection);
     sidebar.appendChild(papersSection);
     sidebar.appendChild(renderDetails(doc));
@@ -646,6 +665,28 @@
       return api.list().then(function (listed) {
         return applyPapers(listed, imported);
       });
+    });
+  }
+
+  function importArxiv(rawId) {
+    var api = libraryApi();
+    if (!api || typeof api.importArxiv !== 'function' || importing) {
+      setStatus('arXiv import is unavailable.');
+      return Promise.resolve(null);
+    }
+    importing = true;
+    setStatus('Opening arXiv PDF…');
+    refresh();
+    return api.importArxiv(rawId).then(function (paper) {
+      importing = false;
+      setStatus('');
+      return api.list().then(function (listed) {
+        return applyPapers(listed, paper ? [paper] : []);
+      });
+    }).catch(function (error) {
+      importing = false;
+      setStatus(error && error.message ? error.message : 'arXiv import failed.');
+      return refresh();
     });
   }
 

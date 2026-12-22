@@ -3,10 +3,10 @@
 #tts-bar.tts-bar-root {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
-  background: #f7f7f8;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  background: #fbfbfa;
   border-bottom: 1px solid var(--hairline, rgba(0, 0, 0, 0.08));
   user-select: none;
 }
@@ -21,7 +21,7 @@
 
 #tts-bar .tts-bar-select,
 #tts-bar .tts-bar-button {
-  height: 24px;
+  height: 22px;
   border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
   border-radius: 6px;
   background: #ffffff;
