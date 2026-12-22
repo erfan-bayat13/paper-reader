@@ -7,8 +7,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "tts:setup": "bash scripts/setup-tts.sh",
-    "test:tts": ".venv/bin/python -m unittest tts.test_align",
+    "tts:setup": "node scripts/setup-tts.js",
+    "test:tts": "node scripts/run-tts-tests.js",
     "export": "node scripts/export-notes-and-highlights.js"
   },
   "devDependencies": {

@@ -14,6 +14,7 @@ const externalTts = require('./tts/external');
 const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
 const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
 const { askPaper } = require('./lib/paper-chat');
+const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
 
 const WINDOW_BACKGROUND = '#f7f7f5';
 const PDF_EXTENSION = '.pdf';
@@ -103,12 +104,31 @@ let ttsNextId = 1;
 /** @type {Map<number, {resolve: Function, reject: Function}>} */
 const ttsPending = new Map();
 
+function runtimeRoots() {
+  return {
+    appRoot: app.isPackaged ? path.dirname(app.getPath('exe')) : __dirname,
+    resourcesPath: process.resourcesPath,
+    userData: app.getPath('userData'),
+    execDir: path.dirname(process.execPath),
+    platform: process.platform,
+    envPython: process.env.PAPER_READER_PYTHON,
+    envModels: process.env.PAPER_READER_TTS_MODELS,
+  };
+}
+
 function pythonPath() {
-  const venv = path.join(__dirname, '.venv', 'bin', 'python');
-  if (fs.existsSync(venv)) {
-    return venv;
-  }
-  return 'python3';
+  return resolvePython(runtimeRoots());
+}
+
+function ttsWorkerPath() {
+  return resolveTtsWorker({
+    appRoot: __dirname,
+    resourcesPath: app.isPackaged ? process.resourcesPath : '',
+  });
+}
+
+function ttsModelsDir() {
+  return resolveModelsDir(runtimeRoots());
 }
 
 function rejectAllTts(error) {
@@ -122,12 +142,13 @@ function ensureTtsWorker() {
   if (ttsWorker && !ttsWorker.killed) {
     return ttsWorker;
   }
-  const worker = spawn(pythonPath(), [path.join(__dirname, 'tts', 'engine.py')], {
-    cwd: __dirname,
+  const workerFile = ttsWorkerPath();
+  const worker = spawn(pythonPath(), [workerFile], {
+    cwd: path.dirname(path.dirname(workerFile)),
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      PAPER_READER_TTS_MODELS: path.join(__dirname, 'models'),
+      PAPER_READER_TTS_MODELS: ttsModelsDir(),
       PYTHONUNBUFFERED: '1',
     },
   });
