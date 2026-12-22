@@ -158,16 +158,49 @@
     var play = global.document.getElementById('tts-play');
     var pause = global.document.getElementById('tts-pause');
     var stop = global.document.getElementById('tts-stop');
-    var overlayPlay = global.document.getElementById('tts-overlay-play');
-    var overlayPause = global.document.getElementById('tts-overlay-pause');
+    var overlayToggle = global.document.getElementById('tts-overlay-toggle');
     var overlaySkip = global.document.getElementById('tts-overlay-skip');
+    var overlaySkipForward = global.document.getElementById('tts-overlay-skip-forward');
     var playing = state.playing && !state.paused;
     if (play) play.disabled = playing;
     if (pause) pause.disabled = !playing;
     if (stop) stop.disabled = !state.playing && state.activeIndex < 0;
-    if (overlayPlay) overlayPlay.disabled = playing;
-    if (overlayPause) overlayPause.disabled = !playing;
+    if (overlayToggle) {
+      overlayToggle.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      overlayToggle.setAttribute('title', playing ? 'Pause' : 'Play');
+      overlayToggle.classList.toggle('is-playing', playing);
+      overlayToggle.innerHTML = playing ? pauseIcon() : playIcon();
+    }
     if (overlaySkip) overlaySkip.disabled = !state.playing && !state.paused && state.activeIndex < 0;
+    if (overlaySkipForward) overlaySkipForward.disabled = !state.playing && !state.paused && state.activeIndex < 0;
+  }
+
+  function playIcon() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.2v9.6L17.2 12 9 7.2Z"></path></svg>';
+  }
+
+  function pauseIcon() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h2.6v11H8zm5.4 0H16v11h-2.6z"></path></svg>';
+  }
+
+  function skipBackIcon() {
+    return (
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M7.2 8.2A6.6 6.6 0 1 1 5.6 13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>' +
+      '<path d="M7.4 4.8 4.6 8.3l4.1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>' +
+      '<text x="12" y="14.2" text-anchor="middle">15</text>' +
+      '</svg>'
+    );
+  }
+
+  function skipForwardIcon() {
+    return (
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M16.8 8.2A6.6 6.6 0 1 0 18.4 13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>' +
+      '<path d="M16.6 4.8 19.4 8.3l-4.1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>' +
+      '<text x="12" y="14.2" text-anchor="middle">15</text>' +
+      '</svg>'
+    );
   }
 
   function decodeAudio(result) {
@@ -424,21 +457,36 @@
     setStatus('Reading');
   }
 
-  function skipBack(seconds) {
-    var rewind = Number(seconds) || 15;
+  function seekBy(deltaSeconds) {
+    var delta = Number(deltaSeconds) || 0;
     if (!state.chunks.length) {
       startReading(0);
       return;
     }
     var index = state.chunkIndex || 0;
     var offset = currentTime();
-    var remaining = rewind;
-    while (index > 0 && offset < remaining) {
-      remaining -= offset;
-      index -= 1;
-      offset = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
+    if (delta < 0) {
+      var remaining = -delta;
+      while (index > 0 && offset < remaining) {
+        remaining -= offset;
+        index -= 1;
+        offset = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
+      }
+      offset = Math.max(0, offset - remaining);
+    } else if (delta > 0) {
+      var ahead = delta;
+      while (index < state.chunks.length - 1) {
+        var duration = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
+        var left = Math.max(0, duration - offset);
+        if (ahead <= left) break;
+        ahead -= left;
+        index += 1;
+        offset = 0;
+      }
+      var currentDuration =
+        state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
+      offset = Math.min(currentDuration, offset + ahead);
     }
-    var target = Math.max(0, offset - remaining);
     var playId = ++state.playId;
     if (typeof state.onChunkEnded === 'function') {
       var finishChunk = state.onChunkEnded;
@@ -447,16 +495,25 @@
     }
     stopSource();
     if (typeof state.playFrom === 'function') {
-      state.playFrom(index, target).catch(function (error) {
+      state.playFrom(index, offset).catch(function (error) {
         if (playId !== state.playId) return;
-        setStatus(error && error.message ? error.message : 'Could not rewind');
+        setStatus(error && error.message ? error.message : 'Could not skip');
       });
     }
   }
 
+  function skipBack(seconds) {
+    seekBy(-(Number(seconds) || 15));
+  }
+
+  function skipForward(seconds) {
+    seekBy(Number(seconds) || 15);
+  }
+
   function togglePlay() {
-    if (state.paused) resumeReading();
-    else if (!state.playing) startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
+    if (state.playing && !state.paused) pauseReading();
+    else if (state.paused) resumeReading();
+    else startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
   }
 
   function fillSelect(select, options, value) {
@@ -589,31 +646,37 @@
     var skip = doc.createElement('button');
     skip.type = 'button';
     skip.id = 'tts-overlay-skip';
-    skip.textContent = '−15s';
+    skip.className = 'tts-transport-skip';
     skip.title = 'Skip back 15 seconds';
     skip.setAttribute('aria-label', 'Skip back 15 seconds');
+    skip.innerHTML = skipBackIcon();
     skip.addEventListener('click', function () {
       skipBack(15);
     });
 
-    var play = doc.createElement('button');
-    play.type = 'button';
-    play.id = 'tts-overlay-play';
-    play.textContent = 'Play';
-    play.setAttribute('aria-label', 'Play');
-    play.addEventListener('click', togglePlay);
+    var toggle = doc.createElement('button');
+    toggle.type = 'button';
+    toggle.id = 'tts-overlay-toggle';
+    toggle.className = 'tts-transport-toggle';
+    toggle.title = 'Play';
+    toggle.setAttribute('aria-label', 'Play');
+    toggle.innerHTML = playIcon();
+    toggle.addEventListener('click', togglePlay);
 
-    var pause = doc.createElement('button');
-    pause.type = 'button';
-    pause.id = 'tts-overlay-pause';
-    pause.textContent = 'Pause';
-    pause.setAttribute('aria-label', 'Pause');
-    pause.disabled = true;
-    pause.addEventListener('click', pauseReading);
+    var skipForwardButton = doc.createElement('button');
+    skipForwardButton.type = 'button';
+    skipForwardButton.id = 'tts-overlay-skip-forward';
+    skipForwardButton.className = 'tts-transport-skip';
+    skipForwardButton.title = 'Skip forward 15 seconds';
+    skipForwardButton.setAttribute('aria-label', 'Skip forward 15 seconds');
+    skipForwardButton.innerHTML = skipForwardIcon();
+    skipForwardButton.addEventListener('click', function () {
+      skipForward(15);
+    });
 
     bar.appendChild(skip);
-    bar.appendChild(play);
-    bar.appendChild(pause);
+    bar.appendChild(toggle);
+    bar.appendChild(skipForwardButton);
     root.appendChild(bar);
   }
 
@@ -685,6 +748,8 @@
     start: startReading,
     pause: pauseReading,
     skipBack: skipBack,
+    skipForward: skipForward,
+    toggle: togglePlay,
     stop: function () {
       stopPlayback(true);
     },

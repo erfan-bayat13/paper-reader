@@ -10,7 +10,7 @@ npm run tts:setup
 npm start
 ```
 
-`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay in the app's local data folder and are never committed.
+`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay in the app's local data folder and are never committed. Enter them in Settings, not in the reader.
 
 ## Desktop build
 
@@ -33,10 +33,10 @@ A Mac build has to run on a Mac, and a Windows build is meant to run on Windows.
 - Drop a PDF on the left rail, or open one from the library.
 - Paste an arXiv link or id to open the PDF. arXiv HTML is used only as cleaner read-aloud text and is never shown.
 - Choose PDF text or arXiv text for speech.
-- Play, pause, and skip back 15 seconds from the controls at the bottom of the page.
+- Play or pause with the round control at the bottom of the page. Skip back or forward 15 seconds from the same bar.
 - Kokoro highlights each word from phoneme timings. ElevenLabs can do the same when its timestamp response is available. OpenAI speech and a custom speech URL usually cannot return word timings, so those highlights are estimated.
-- The speech panel can stay on local voices or use your own ElevenLabs, OpenAI, or other speech key.
-- Ask the paper with your own OpenAI key, a local model, or another chat URL.
+- The speech panel can stay on local voices or use ElevenLabs, OpenAI, or a custom speech endpoint. Keys and endpoints live in Settings.
+- Ask the paper in the conversation thread. Chat can use OpenAI, Anthropic, a local model, or a custom endpoint. Keys and endpoints live in Settings.
 
 ## Later, out of scope
 

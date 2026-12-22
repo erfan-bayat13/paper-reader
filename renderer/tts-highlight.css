@@ -118,25 +118,53 @@
   bottom: 22px;
   z-index: 4;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
   transform: translateX(-50%);
-  pointer-events: none;
+  pointer-events: auto;
+  border-radius: 999px;
+  background: rgba(28, 28, 26, 0.46);
+  box-shadow: 0 8px 24px rgba(28, 28, 26, 0.16);
+  backdrop-filter: blur(10px);
 }
 
 #pdf-viewer .tts-transport button {
-  pointer-events: auto;
-  height: 34px;
-  min-width: 58px;
-  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: rgba(28, 28, 26, 0.42);
+  border-radius: 50%;
+  background: transparent;
   color: #fff;
-  font: inherit;
-  font-size: 12px;
-  letter-spacing: 0.01em;
   cursor: pointer;
-  backdrop-filter: blur(8px);
+}
+
+#pdf-viewer .tts-transport .tts-transport-toggle {
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#pdf-viewer .tts-transport button svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+#pdf-viewer .tts-transport .tts-transport-skip svg {
+  width: 26px;
+  height: 26px;
+}
+
+#pdf-viewer .tts-transport .tts-transport-skip svg text {
+  fill: currentColor;
+  font-size: 7px;
+  font-weight: 600;
+  font-family: inherit;
 }
 
 #pdf-viewer .tts-transport button:disabled {
