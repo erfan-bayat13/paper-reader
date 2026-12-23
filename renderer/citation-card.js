@@ -16,11 +16,23 @@
     return doc() && doc().getElementById('pdf-viewer');
   }
 
-  function details() {
-    if (global.CitationDetailsView && global.CitationDetailsView.getDetails) {
-      return global.CitationDetailsView.getDetails();
+  function currentPaperId() {
+    if (global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function') {
+      return global.PdfViewer.currentPaperId() || '';
     }
-    return global.CitationDetails || null;
+    return '';
+  }
+
+  function details() {
+    var info = null;
+    if (global.CitationDetailsView && global.CitationDetailsView.getDetails) {
+      info = global.CitationDetailsView.getDetails();
+    } else {
+      info = global.CitationDetails || null;
+    }
+    var paperId = currentPaperId();
+    if (info && info.paperId && paperId && info.paperId !== paperId) return null;
+    return info;
   }
 
   function findReference(number) {
@@ -93,6 +105,45 @@
     }
   }
 
+  function rectsOverlap(a, b) {
+    return a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+  }
+
+  function clampPlace(left, top, width, height) {
+    if (left + width > global.innerWidth - 12) left = Math.max(12, global.innerWidth - width - 12);
+    if (left < 12) left = 12;
+    if (top + height > global.innerHeight - 12) top = Math.max(12, global.innerHeight - height - 12);
+    if (top < 12) top = 12;
+    return { left: left, top: top };
+  }
+
+  function avoidPopup(left, top, width, height, selector) {
+    var other = doc().querySelector(selector);
+    if (!other || other.hidden) return clampPlace(left, top, width, height);
+    var obstacle = other.getBoundingClientRect();
+    var box = { left: left, top: top, right: left + width, bottom: top + height };
+    if (!rectsOverlap(box, obstacle)) return clampPlace(left, top, width, height);
+    var candidates = [
+      { left: obstacle.right + 8, top: top },
+      { left: obstacle.left - width - 8, top: top },
+      { left: left, top: obstacle.bottom + 8 },
+      { left: left, top: obstacle.top - height - 8 },
+      { left: obstacle.right + 8, top: obstacle.top },
+      { left: obstacle.left, top: obstacle.bottom + 8 },
+    ];
+    for (var i = 0; i < candidates.length; i += 1) {
+      var placed = clampPlace(candidates[i].left, candidates[i].top, width, height);
+      var next = {
+        left: placed.left,
+        top: placed.top,
+        right: placed.left + width,
+        bottom: placed.top + height,
+      };
+      if (!rectsOverlap(next, obstacle)) return placed;
+    }
+    return clampPlace(obstacle.left, obstacle.bottom + 8, width, height);
+  }
+
   function placePopup(rect) {
     var card = ensurePopup();
     card.hidden = false;
@@ -100,15 +151,77 @@
     var height = card.offsetHeight || 120;
     var left = rect.left;
     var top = rect.bottom + 8;
-    if (left + width > global.innerWidth - 12) left = Math.max(12, global.innerWidth - width - 12);
-    if (left < 12) left = 12;
     if (top + height > global.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
-    card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    var placed = avoidPopup(left, top, width, height, '.link-preview');
+    card.style.left = Math.round(placed.left) + 'px';
+    card.style.top = Math.round(placed.top) + 'px';
   }
 
   function pageWords(pageEl) {
     return Array.prototype.slice.call(pageEl.querySelectorAll('.pdf-word'));
+  }
+
+  function citationGroups(pageEl) {
+    var spans = pageWords(pageEl);
+    var groups = [];
+    var current = null;
+    spans.forEach(function (span) {
+      if (span.classList.contains('is-citation')) {
+        if (!current) current = [];
+        current.push(span);
+      } else if (current) {
+        groups.push(current);
+        current = null;
+      }
+    });
+    if (current) groups.push(current);
+    return groups;
+  }
+
+  function numberHits(group) {
+    var hits = [];
+    group.forEach(function (span) {
+      var text = span.textContent || '';
+      var rect = span.getBoundingClientRect();
+      var re = /\d+/g;
+      var match;
+      while ((match = re.exec(text))) {
+        var start = match.index / Math.max(text.length, 1);
+        var end = (match.index + match[0].length) / Math.max(text.length, 1);
+        hits.push({
+          number: match[0],
+          left: rect.left + rect.width * start,
+          right: rect.left + rect.width * end,
+          top: rect.top,
+          bottom: rect.bottom,
+        });
+      }
+    });
+    return hits;
+  }
+
+  function numberAt(pageEl, clientX, clientY) {
+    if (!pageEl) return '';
+    if (!pageEl.querySelector('.pdf-word.is-citation')) markCitations();
+    var groups = citationGroups(pageEl);
+    var best = null;
+    var bestDistance = Infinity;
+    for (var g = 0; g < groups.length; g += 1) {
+      var hits = numberHits(groups[g]);
+      for (var i = 0; i < hits.length; i += 1) {
+        var hit = hits[i];
+        if (clientY < hit.top - 4 || clientY > hit.bottom + 4) continue;
+        var distance = 0;
+        if (clientX < hit.left) distance = hit.left - clientX;
+        else if (clientX > hit.right) distance = clientX - hit.right;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = hit.number;
+        }
+      }
+    }
+    if (best && bestDistance <= 18) return best;
+    return '';
   }
 
   function markCitations() {
@@ -137,8 +250,10 @@
         var numbers = match[1].split(/\s*,\s*/);
         ranges.forEach(function (range) {
           if (range.start < to && from < range.end) {
-            spans[range.index].classList.add('is-citation');
-            spans[range.index].setAttribute('data-citation', numbers[0]);
+            var span = spans[range.index];
+            var local = (span.textContent || '').match(/\d+/);
+            span.classList.add('is-citation');
+            span.setAttribute('data-citation', local ? local[0] : numbers[0]);
           }
         });
       }
@@ -156,15 +271,33 @@
     });
   }
 
-  function onClick(event) {
-    var mark = event.target.closest && event.target.closest('.pdf-word.is-citation');
+  function pageForPoint(clientX, clientY) {
     var viewer = viewerEl();
-    if (!mark || !viewer || !viewer.contains(mark)) return;
+    if (!viewer) return null;
+    var pages = viewer.querySelectorAll('.pdf-page');
+    for (var i = 0; i < pages.length; i += 1) {
+      var rect = pages[i].getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        return pages[i];
+      }
+    }
+    return null;
+  }
+
+  function onClick(event) {
+    var viewer = viewerEl();
+    if (!viewer || !viewer.contains(event.target)) return;
+    var mark = event.target.closest && event.target.closest('.pdf-word.is-citation');
+    var citeLink = event.target.closest && event.target.closest('.pdf-link-cite');
+    if (!mark && !citeLink) return;
+    var page = (mark || citeLink).closest('.pdf-page') || pageForPoint(event.clientX, event.clientY);
+    var number = numberAt(page, event.clientX, event.clientY);
+    if (!number && mark) number = mark.getAttribute('data-citation');
+    if (!number) return;
     event.preventDefault();
     event.stopPropagation();
-    var number = mark.getAttribute('data-citation');
-    if (!number) return;
-    showForNumber(number, mark.getBoundingClientRect());
+    var anchor = mark || citeLink;
+    showForNumber(number, anchor.getBoundingClientRect());
   }
 
   function bind() {
@@ -178,7 +311,7 @@
     });
     doc().addEventListener('mousedown', function (event) {
       if (!popup || popup.hidden) return;
-      if (event.target.closest && event.target.closest('.citation-popup, .pdf-word.is-citation')) return;
+      if (event.target.closest && event.target.closest('.citation-popup, .pdf-word.is-citation, .pdf-link-cite')) return;
       hidePopup();
     });
     doc().addEventListener('keydown', function (event) {
@@ -196,9 +329,17 @@
   global.CitationCard = {
     mount: mount,
     hide: hidePopup,
+    numberAt: numberAt,
     show: function (number, rect) {
       if (!number || !rect) return;
       showForNumber(String(number), rect);
+    },
+    showAt: function (clientX, clientY, rect) {
+      var page = pageForPoint(clientX, clientY);
+      var number = numberAt(page, clientX, clientY);
+      if (!number || !rect) return false;
+      showForNumber(number, rect);
+      return true;
     },
   };
 

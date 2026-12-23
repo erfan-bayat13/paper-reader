@@ -56,6 +56,45 @@
     card.appendChild(body);
   }
 
+  function rectsOverlap(a, b) {
+    return a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+  }
+
+  function clampPlace(left, top, width, height) {
+    if (left + width > global.innerWidth - 12) left = Math.max(12, global.innerWidth - width - 12);
+    if (left < 12) left = 12;
+    if (top + height > global.innerHeight - 12) top = Math.max(12, global.innerHeight - height - 12);
+    if (top < 12) top = 12;
+    return { left: left, top: top };
+  }
+
+  function avoidCitationCard(left, top, width, height) {
+    var other = doc().querySelector('.citation-popup');
+    if (!other || other.hidden) return clampPlace(left, top, width, height);
+    var obstacle = other.getBoundingClientRect();
+    var box = { left: left, top: top, right: left + width, bottom: top + height };
+    if (!rectsOverlap(box, obstacle)) return clampPlace(left, top, width, height);
+    var candidates = [
+      { left: obstacle.right + 8, top: top },
+      { left: obstacle.left - width - 8, top: top },
+      { left: left, top: obstacle.bottom + 8 },
+      { left: left, top: obstacle.top - height - 8 },
+      { left: obstacle.right + 8, top: obstacle.top },
+      { left: obstacle.left, top: obstacle.bottom + 8 },
+    ];
+    for (var i = 0; i < candidates.length; i += 1) {
+      var placed = clampPlace(candidates[i].left, candidates[i].top, width, height);
+      var next = {
+        left: placed.left,
+        top: placed.top,
+        right: placed.left + width,
+        bottom: placed.top + height,
+      };
+      if (!rectsOverlap(next, obstacle)) return placed;
+    }
+    return clampPlace(obstacle.right + 8, obstacle.top, width, height);
+  }
+
   function placePopup(rect) {
     var card = ensurePopup();
     card.hidden = false;
@@ -63,19 +102,26 @@
     var height = card.offsetHeight || 90;
     var left = rect.left;
     var top = rect.bottom + 8;
-    if (left + width > global.innerWidth - 12) left = Math.max(12, global.innerWidth - width - 12);
-    if (left < 12) left = 12;
     if (top + height > global.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
-    card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    var placed = avoidCitationCard(left, top, width, height);
+    card.style.left = Math.round(placed.left) + 'px';
+    card.style.top = Math.round(placed.top) + 'px';
   }
 
-  function citationNumberUnder(link) {
-    var rect = link.getBoundingClientRect();
+  function citationNumberUnder(link, clientX, clientY) {
     var page = link.closest('.pdf-page');
+    if (page && global.CitationCard && typeof global.CitationCard.numberAt === 'function') {
+      var x = typeof clientX === 'number' ? clientX : link.getBoundingClientRect().left + link.getBoundingClientRect().width / 2;
+      var y = typeof clientY === 'number' ? clientY : link.getBoundingClientRect().top + link.getBoundingClientRect().height / 2;
+      var pointed = global.CitationCard.numberAt(page, x, y);
+      if (pointed) return pointed;
+    }
+    var rect = link.getBoundingClientRect();
     if (!page) return '';
-    var words = page.querySelectorAll('.pdf-word');
-    var parts = [];
+    var words = page.querySelectorAll('.pdf-word.is-citation');
+    var best = '';
+    var bestDistance = Infinity;
+    var center = rect.left + rect.width / 2;
     for (var i = 0; i < words.length; i += 1) {
       var wordRect = words[i].getBoundingClientRect();
       var overlap =
@@ -83,10 +129,17 @@
         wordRect.right > rect.left - 2 &&
         wordRect.top < rect.bottom + 2 &&
         wordRect.bottom > rect.top - 2;
-      if (overlap) parts.push(words[i].textContent || '');
+      if (!overlap) continue;
+      var match = String(words[i].textContent || '').match(/(\d+)/);
+      if (!match) continue;
+      var wordCenter = wordRect.left + wordRect.width / 2;
+      var distance = Math.abs(wordCenter - center);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = match[1];
+      }
     }
-    var match = parts.join('').match(/(\d+)/);
-    return match ? match[1] : '';
+    return best;
   }
 
   function showSection(link) {
@@ -142,7 +195,6 @@
     global.clearTimeout(hoverTimer);
     global.clearTimeout(hideTimer);
     hoverTimer = global.setTimeout(function () {
-      if (global.CitationCard && global.CitationCard.hide) global.CitationCard.hide();
       if (kind === 'url') showUrl(link);
       else if (kind === 'dest') showSection(link);
     }, 220);
@@ -161,9 +213,13 @@
     if (!link || !viewer || !viewer.contains(link)) return;
     event.preventDefault();
     event.stopPropagation();
-    var number = citationNumberUnder(link);
+    var rect = link.getBoundingClientRect();
+    if (global.CitationCard && typeof global.CitationCard.showAt === 'function') {
+      if (global.CitationCard.showAt(event.clientX, event.clientY, rect)) return;
+    }
+    var number = citationNumberUnder(link, event.clientX, event.clientY);
     if (!number || !global.CitationCard || typeof global.CitationCard.show !== 'function') return;
-    global.CitationCard.show(number, link.getBoundingClientRect());
+    global.CitationCard.show(number, rect);
   }
 
   function bind() {
