@@ -202,6 +202,19 @@
       setStatus('Select a formula to copy LaTeX.');
       return Promise.resolve('');
     }
+    var nativeClipboard = global.paperReader && global.paperReader.clipboard;
+    if (nativeClipboard && typeof nativeClipboard.writeText === 'function') {
+      return nativeClipboard.writeText(converted).then(
+        function (ok) {
+          setStatus(ok === false ? 'Could not copy LaTeX.' : 'Copied formula as LaTeX.');
+          return ok === false ? '' : converted;
+        },
+        function () {
+          setStatus('Could not copy LaTeX.');
+          return '';
+        }
+      );
+    }
     var clipboard = global.navigator && global.navigator.clipboard;
     if (!clipboard || !clipboard.writeText) {
       setStatus('Could not copy LaTeX.');

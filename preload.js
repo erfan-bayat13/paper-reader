@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld('paperReader', {
   links: {
     preview: (url) => ipcRenderer.invoke('links:preview', url),
   },
+  clipboard: {
+    writeText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  },
   library: {
     list: () => ipcRenderer.invoke('library:list'),
     importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),

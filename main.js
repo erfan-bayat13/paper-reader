@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -661,6 +661,11 @@ function summarizeHtml(html, url) {
   }
   return { ok: true, url: url, title: title, summary: summary };
 }
+
+ipcMain.handle('clipboard:write', (_event, text) => {
+  clipboard.writeText(String(text || ''));
+  return clipboard.readText() === String(text || '');
+});
 
 ipcMain.handle('links:preview', async (_event, rawUrl) => {
   let parsed;
