@@ -17,6 +17,7 @@ const { estimateWordTimings, timingsFromAlignment, timingsFromWordSegments } = r
 const { askPaper } = require('./lib/paper-chat');
 const { catalog } = require('./lib/providers');
 const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
+const { hfEnv, inspectLocalSpeech, installVoice, setupSpeech, speechPaths } = require('./lib/tts-setup');
 
 const WINDOW_BACKGROUND = '#f3f4f7';
 const PDF_EXTENSION = '.pdf';
@@ -205,6 +206,101 @@ function ttsModelsDir() {
   return resolveModelsDir(runtimeRoots());
 }
 
+function ttsSpeechRoot() {
+  if (!app.isPackaged) return __dirname;
+  const modelsDir = ttsModelsDir();
+  if (path.basename(modelsDir) === 'models') return path.dirname(modelsDir);
+  return app.getPath('userData');
+}
+
+function ttsSetupOptions(onProgress) {
+  return {
+    root: ttsSpeechRoot(),
+    modelsDir: ttsModelsDir(),
+    onProgress: onProgress,
+  };
+}
+
+function sendTtsInstallProgress(progress) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('tts:install-progress', progress || {});
+  }
+}
+
+function fallbackEngines(inspected) {
+  const engines = (inspected && inspected.engines) || {};
+  return [
+    {
+      id: 'kokoro',
+      label: 'Kokoro',
+      available: Boolean(engines.kokoro && engines.kokoro.available),
+      default: true,
+      timing: 'phoneme',
+      pace: true,
+      voices: voices.KOKORO_FALLBACK_VOICES,
+      reason: (engines.kokoro && engines.kokoro.reason) || 'Kokoro model files are not installed',
+    },
+    {
+      id: 'phonon',
+      label: 'Phonon',
+      available: Boolean(engines.phonon && engines.phonon.available),
+      default: false,
+      timing: 'estimated',
+      voices: ['default'],
+      pace: false,
+      reason: (engines.phonon && engines.phonon.reason) || 'Phonon (ptts) is not installed',
+    },
+    {
+      id: 'pocket',
+      label: 'Pocket TTS',
+      available: Boolean(engines.pocket && engines.pocket.available),
+      default: false,
+      timing: 'native-or-estimated',
+      voices: voices.POCKET_VOICES,
+      pace: false,
+      reason: (engines.pocket && engines.pocket.reason) || 'Pocket TTS is not installed',
+    },
+  ];
+}
+
+function localSpeechStatus(workerStatus) {
+  const inspected = inspectLocalSpeech({
+    root: ttsSpeechRoot(),
+    modelsDir: ttsModelsDir(),
+  });
+  const engines = Array.isArray(workerStatus && workerStatus.engines) && workerStatus.engines.length
+    ? workerStatus.engines.map((engine) => {
+        const local = inspected.engines[engine.id];
+        if (!local) return engine;
+        return {
+          ...engine,
+          available: local.available,
+          reason: local.available ? null : local.reason || engine.reason,
+        };
+      })
+    : fallbackEngines(inspected);
+  return {
+    ok: true,
+    defaultEngine: (workerStatus && workerStatus.defaultEngine) || 'kokoro',
+    defaultVoice: (workerStatus && workerStatus.defaultVoice) || 'af_heart',
+    setupReady: Boolean(inspected.setupReady),
+    engines: engines,
+  };
+}
+
+let ttsInstallBusy = false;
+
+function stopTtsWorker() {
+  if (!ttsWorker) return;
+  const worker = ttsWorker;
+  ttsWorker = null;
+  try {
+    worker.kill();
+  } catch (_error) {
+    /* already stopped */
+  }
+}
+
 function rejectAllTts(error) {
   for (const pending of ttsPending.values()) {
     pending.reject(error);
@@ -220,11 +316,7 @@ function ensureTtsWorker() {
   const worker = spawn(pythonPath(), [workerFile], {
     cwd: path.dirname(path.dirname(workerFile)),
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      PAPER_READER_TTS_MODELS: ttsModelsDir(),
-      PYTHONUNBUFFERED: '1',
-    },
+    env: hfEnv(speechPaths({ root: ttsSpeechRoot(), modelsDir: ttsModelsDir() })),
   });
   ttsBuffer = '';
   worker.stdout.setEncoding('utf8');
@@ -546,23 +638,50 @@ ipcMain.handle('tts:catalog', () => {
 
 ipcMain.handle('tts:status', async () => {
   try {
-    return await ttsRequest({ cmd: 'status' });
+    const status = await ttsRequest({ cmd: 'status' });
+    return localSpeechStatus(status);
+  } catch (_error) {
+    return localSpeechStatus(null);
+  }
+});
+
+ipcMain.handle('tts:setup', async () => {
+  if (ttsInstallBusy) {
+    return { ok: false, error: 'Speech setup is already running.' };
+  }
+  ttsInstallBusy = true;
+  try {
+    sendTtsInstallProgress({ message: 'Setting up local speech…' });
+    await setupSpeech(ttsSetupOptions(sendTtsInstallProgress));
+    stopTtsWorker();
+    return localSpeechStatus(null);
   } catch (error) {
     return {
       ok: false,
-      error: error && error.message ? error.message : 'TTS status failed',
-      engines: [
-        {
-          id: 'kokoro',
-          label: 'Kokoro',
-          available: false,
-          reason: 'TTS worker is unavailable',
-          voices: ['af_heart'],
-        },
-      ],
-      defaultEngine: 'kokoro',
-      defaultVoice: 'af_heart',
+      error: error && error.message ? error.message : 'Speech setup failed',
     };
+  } finally {
+    ttsInstallBusy = false;
+  }
+});
+
+ipcMain.handle('tts:install', async (_event, engine) => {
+  if (ttsInstallBusy) {
+    return { ok: false, error: 'A voice install is already running.' };
+  }
+  ttsInstallBusy = true;
+  try {
+    sendTtsInstallProgress({ message: 'Installing voice…' });
+    await installVoice(engine, ttsSetupOptions(sendTtsInstallProgress));
+    stopTtsWorker();
+    return localSpeechStatus(null);
+  } catch (error) {
+    return {
+      ok: false,
+      error: error && error.message ? error.message : 'Voice install failed',
+    };
+  } finally {
+    ttsInstallBusy = false;
   }
 });
 
@@ -828,10 +947,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (ttsWorker) {
-    ttsWorker.kill();
-    ttsWorker = null;
-  }
+  stopTtsWorker();
   if (process.platform !== 'darwin') {
     app.quit();
   }

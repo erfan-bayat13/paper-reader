@@ -78,6 +78,80 @@
   color: var(--accent-strong, #5f579e);
 }
 
+#reader-tts .tts-install-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#reader-tts .tts-install-row[hidden],
+#reader-tts .tts-install-button[hidden] {
+  display: none;
+}
+
+#reader-tts .tts-install-button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline, #e4e2db);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #6f6e69);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#reader-tts .tts-install-button.tts-primary {
+  background: var(--accent, #7b71c4);
+  border-color: var(--accent, #7b71c4);
+  color: #fff;
+}
+
+#reader-tts .tts-status {
+  overflow-wrap: anywhere;
+}
+
+#reader-tts .tts-generate-row {
+  display: flex;
+}
+
+#reader-tts .tts-generate-button {
+  width: 100%;
+}
+
+#reader-tts .tts-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+
+#reader-tts .tts-spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px solid var(--hairline, #d5dae6);
+  border-top-color: var(--accent, #7b71c4);
+  border-radius: 50%;
+  animation: tts-spin 0.7s linear infinite;
+}
+
+#reader-tts .tts-spinner[hidden] {
+  display: none;
+}
+
+#reader-tts .tts-install-button.is-needed {
+  border-color: var(--accent, #7b71c4);
+  color: var(--accent-strong, #5f579e);
+  background: var(--accent-soft, #eae6f6);
+}
+
+@keyframes tts-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 #reader-tts .tts-actions {
   display: flex;
   gap: 8px;
@@ -110,6 +184,20 @@
 #reader-tts .tts-toolbar button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+#reader-tts .tts-toolbar button.tts-install-button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #6f6e69);
+}
+
+#reader-tts .tts-toolbar button.tts-install-button.tts-primary {
+  background: var(--accent, #7b71c4);
+  border-color: var(--accent, #7b71c4);
+  color: #fff;
 }
 
 #reader-tts .tts-status {

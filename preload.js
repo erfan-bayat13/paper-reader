@@ -22,6 +22,17 @@ contextBridge.exposeInMainWorld('paperReader', {
     status: () => ipcRenderer.invoke('tts:status'),
     catalog: () => ipcRenderer.invoke('tts:catalog'),
     synthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
+    setup: () => ipcRenderer.invoke('tts:setup'),
+    install: (engine) => ipcRenderer.invoke('tts:install', engine),
+    onInstallProgress: (callback) => {
+      const listener = (_event, progress) => {
+        callback(progress || {});
+      };
+      ipcRenderer.on('tts:install-progress', listener);
+      return () => {
+        ipcRenderer.removeListener('tts:install-progress', listener);
+      };
+    },
   },
   providers: {
     status: () => ipcRenderer.invoke('providers:status'),

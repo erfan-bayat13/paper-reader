@@ -70,8 +70,27 @@ def _optional_import(name: str):
         return None
 
 
+def _marker_ready(name: str) -> bool:
+    marker = MODEL_DIR / name / ".ready"
+    return marker.is_file() and marker.stat().st_size > 0
+
+
+def _phonon_ready() -> bool:
+    return _optional_import("ptts") is not None and _marker_ready("phonon")
+
+
+def _pocket_ready() -> bool:
+    installed = (
+        _optional_import("pocket_tts_timestamped") is not None
+        or _optional_import("pocket_tts") is not None
+    )
+    return installed and _marker_ready("pocket")
+
+
 def list_engines() -> list[dict]:
     kokoro_ready = KOKORO_MODEL.is_file() and KOKORO_VOICES.is_file()
+    phonon_ready = _phonon_ready()
+    pocket_ready = _pocket_ready()
     engines = [
         {
             "id": "kokoro",
@@ -86,20 +105,17 @@ def list_engines() -> list[dict]:
         {
             "id": "phonon",
             "label": "Phonon",
-            "available": _optional_import("ptts") is not None,
+            "available": phonon_ready,
             "default": False,
             "timing": "estimated",
             "voices": ["default"],
             "pace": False,
-            "reason": None
-            if _optional_import("ptts") is not None
-            else "Phonon (ptts) is not installed",
+            "reason": None if phonon_ready else "Phonon (ptts) is not installed",
         },
         {
             "id": "pocket",
             "label": "Pocket TTS",
-            "available": _optional_import("pocket_tts_timestamped") is not None
-            or _optional_import("pocket_tts") is not None,
+            "available": pocket_ready,
             "default": False,
             "timing": "native-or-estimated",
             "voices": [
@@ -119,12 +135,7 @@ def list_engines() -> list[dict]:
                 "vera",
             ],
             "pace": False,
-            "reason": None
-            if (
-                _optional_import("pocket_tts_timestamped") is not None
-                or _optional_import("pocket_tts") is not None
-            )
-            else "Pocket TTS is not installed",
+            "reason": None if pocket_ready else "Pocket TTS is not installed",
         },
     ]
     if kokoro_ready:
@@ -167,10 +178,20 @@ def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
     }
 
 
-def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
+def _load_phonon():
     import ptts
 
-    tts = ptts.TTS(lang="en")
+    local_model = MODEL_DIR / "phonon"
+    if local_model.is_dir() and any(local_model.iterdir()):
+        try:
+            return ptts.TTS(str(local_model), lang="en")
+        except Exception:
+            pass
+    return ptts.TTS(lang="en")
+
+
+def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
+    tts = _load_phonon()
     samples = np.asarray(tts.synth(text), dtype=np.float32)
     sample_rate = int(getattr(tts, "sample_rate", 24000) or 24000)
     duration = float(len(samples) / sample_rate) if sample_rate else 0.0
