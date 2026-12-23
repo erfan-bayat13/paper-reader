@@ -19,8 +19,10 @@
   "build": {
     "appId": "app.paperreader.desktop",
     "productName": "Paper Reader",
+    "icon": "build/icon.png",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "main.js",
@@ -29,18 +31,24 @@
       "lib/**/*",
       "renderer/**/*",
       "tts/*.js",
-      "package.json"
+      "package.json",
+      "build/icon.png",
+      "build/icon.ico",
+      "build/icons/**/*"
     ],
     "linux": {
       "target": ["AppImage"],
-      "category": "Education"
+      "category": "Education",
+      "icon": "build/icons"
     },
     "mac": {
       "target": ["dmg"],
-      "category": "public.app-category.education"
+      "category": "public.app-category.education",
+      "icon": "build/icon.icns"
     },
     "win": {
-      "target": ["nsis"]
+      "target": ["nsis"],
+      "icon": "build/icon.ico"
     }
   },
   "devDependencies": {

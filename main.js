@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -20,6 +20,24 @@ const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/pyt
 
 const WINDOW_BACKGROUND = '#f3f4f7';
 const PDF_EXTENSION = '.pdf';
+const APP_ID = 'app.paperreader.desktop';
+
+function appIconPath() {
+  const fileName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  return path.join(__dirname, 'build', fileName);
+}
+
+function applyAppIcon() {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId(APP_ID);
+  }
+  if (process.platform === 'darwin' && app.dock) {
+    const icon = nativeImage.createFromPath(appIconPath());
+    if (!icon.isEmpty()) {
+      app.dock.setIcon(icon);
+    }
+  }
+}
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
@@ -455,6 +473,7 @@ function createWindow() {
     frame: false,
     backgroundColor: WINDOW_BACKGROUND,
     title: 'Paper Reader',
+    icon: appIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -796,6 +815,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
 });
 
 app.whenReady().then(() => {
+  applyAppIcon();
   getAnnotationStore();
   ensureLibraryDir();
   createWindow();
