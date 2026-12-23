@@ -138,8 +138,15 @@
   function formulaSlice(text) {
     var source = String(text || '').replace(/\s+/g, ' ').trim();
     if (!source) return '';
-    if (source.length <= 180 && /[=+\-−∑∫√^_]|\\[a-zA-Z]+/.test(source)) return source;
-    var match = source.match(/[A-Za-z][A-Za-z0-9]*\s*\([^)]{0,40}\)\s*=\s*[^.]{3,120}/);
+    var looksMath = /[=+\-−∑∫√^_]|\\[a-zA-Z]+/.test(source);
+    if (looksMath) {
+      var proseAt = source.search(/\s(?:where|with|that is|because|since)\b/i);
+      if (proseAt > 6 && /=/.test(source.slice(0, proseAt))) {
+        source = source.slice(0, proseAt).trim();
+      }
+    }
+    if (source.length <= 220 && looksMath) return source;
+    var match = source.match(/[A-Za-z][A-Za-z0-9]*\s*\([^)]{0,40}\)\s*=\s*[^.]{3,140}/);
     if (match) return match[0].trim();
     match = source.match(/[^=]{0,40}=\s*[^.]{3,120}/);
     return match ? match[0].trim() : source;
