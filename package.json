@@ -53,9 +53,15 @@
   },
   "devDependencies": {
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.1"
   },
   "dependencies": {
     "pdfjs-dist": "^4.10.38"
+  },
+  "overrides": {
+    "tar": "8.1.12",
+    "plist": "5.2.2",
+    "minimatch@>=7.0.0": "11.0.22",
+    "semver@>=7.0.0": "7.8.6"
   }
 }

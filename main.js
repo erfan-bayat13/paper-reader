@@ -17,7 +17,7 @@ const { estimateWordTimings, timingsFromAlignment, timingsFromWordSegments } = r
 const { askPaper } = require('./lib/paper-chat');
 const { catalog } = require('./lib/providers');
 const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
-const { hfEnv, inspectLocalSpeech, installVoice, setupSpeech, speechPaths } = require('./lib/tts-setup');
+const { hfEnv, inspectLocalSpeechAsync, installVoice, setupSpeech, speechPaths } = require('./lib/tts-setup');
 
 const WINDOW_BACKGROUND = '#f3f4f7';
 const PDF_EXTENSION = '.pdf';
@@ -263,8 +263,8 @@ function fallbackEngines(inspected) {
   ];
 }
 
-function localSpeechStatus(workerStatus) {
-  const inspected = inspectLocalSpeech({
+async function localSpeechStatus(workerStatus) {
+  const inspected = await inspectLocalSpeechAsync({
     root: ttsSpeechRoot(),
     modelsDir: ttsModelsDir(),
   });
@@ -543,16 +543,23 @@ function findPaper(id) {
   return readIndex().find((paper) => paper.id === id) || null;
 }
 
-function readPaperBytes(id) {
+async function readPaperBytes(id) {
   const paper = findPaper(id);
   if (!paper) {
     throw new Error('Paper not found.');
   }
   const filePath = paperFilePath(paper.id);
-  if (!isInsideLibrary(filePath) || !fs.existsSync(filePath)) {
+  if (!isInsideLibrary(filePath)) {
     throw new Error('Paper file is missing.');
   }
-  return fs.readFileSync(filePath);
+  try {
+    return await fs.promises.readFile(filePath);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      throw new Error('Paper file is missing.');
+    }
+    throw error;
+  }
 }
 
 function createWindow() {
@@ -637,12 +644,7 @@ ipcMain.handle('tts:catalog', () => {
 });
 
 ipcMain.handle('tts:status', async () => {
-  try {
-    const status = await ttsRequest({ cmd: 'status' });
-    return localSpeechStatus(status);
-  } catch (_error) {
-    return localSpeechStatus(null);
-  }
+  return await localSpeechStatus(null);
 });
 
 ipcMain.handle('tts:setup', async () => {
@@ -654,7 +656,7 @@ ipcMain.handle('tts:setup', async () => {
     sendTtsInstallProgress({ message: 'Setting up local speech…' });
     await setupSpeech(ttsSetupOptions(sendTtsInstallProgress));
     stopTtsWorker();
-    return localSpeechStatus(null);
+    return await localSpeechStatus(null);
   } catch (error) {
     return {
       ok: false,
@@ -674,7 +676,7 @@ ipcMain.handle('tts:install', async (_event, engine) => {
     sendTtsInstallProgress({ message: 'Installing voice…' });
     await installVoice(engine, ttsSetupOptions(sendTtsInstallProgress));
     stopTtsWorker();
-    return localSpeechStatus(null);
+    return await localSpeechStatus(null);
   } catch (error) {
     return {
       ok: false,
@@ -753,8 +755,8 @@ ipcMain.handle('library:import-bytes', (_event, payload) => {
   return importPdfBuffer(name, buffer);
 });
 
-ipcMain.handle('library:read-pdf', (_event, id) => {
-  const bytes = readPaperBytes(id);
+ipcMain.handle('library:read-pdf', async (_event, id) => {
+  const bytes = await readPaperBytes(id);
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 });
 

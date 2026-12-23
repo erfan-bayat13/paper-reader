@@ -307,13 +307,12 @@
     }
     var pdf = state.pdf;
     if (!pdf) return Promise.resolve();
-    return pdf.getOutline().then(function (outline) {
-      state.outline = outline || [];
-      emitViewer('pdf-viewer:documentloaded', {
-        numPages: pdf.numPages,
-        outline: state.outline,
-      });
+    state.outline = [];
+    emitViewer('pdf-viewer:documentloaded', {
+      numPages: pdf.numPages,
+      outline: state.outline,
     });
+    return Promise.resolve();
   }
 
   function renderMessage(viewer, kind, titleText, copyText) {
@@ -600,6 +599,63 @@
     });
   }
 
+  function renderPages(pdf, pages, viewer, token) {
+    var total = pdf.numPages;
+    var concurrency = Math.min(3, Math.max(1, total - 1));
+    return renderPage(pdf, 1, viewer, token).then(function (firstPage) {
+      if (token !== state.renderToken) return null;
+      if (firstPage) pages.appendChild(firstPage);
+      if (total < 2) return null;
+
+      var slots = {};
+      var nextToStart = 2;
+      var nextToAppend = 2;
+      var active = 0;
+
+      return new Promise(function (resolve, reject) {
+        function appendReady() {
+          while (nextToAppend <= total && slots[nextToAppend]) {
+            pages.appendChild(slots[nextToAppend]);
+            slots[nextToAppend] = null;
+            nextToAppend += 1;
+          }
+        }
+
+        function pump() {
+          if (token !== state.renderToken) {
+            resolve();
+            return;
+          }
+          if (nextToAppend > total) {
+            resolve();
+            return;
+          }
+          while (active < concurrency && nextToStart <= total) {
+            (function (pageNumber) {
+              active += 1;
+              renderPage(pdf, pageNumber, viewer, token).then(
+                function (pageEl) {
+                  active -= 1;
+                  if (token !== state.renderToken) {
+                    resolve();
+                    return;
+                  }
+                  if (pageEl) slots[pageNumber] = pageEl;
+                  appendReady();
+                  pump();
+                },
+                reject
+              );
+            })(nextToStart);
+            nextToStart += 1;
+          }
+        }
+
+        pump();
+      });
+    });
+  }
+
   function renderDocument(viewer, token) {
     var pdf = state.pdf;
     if (!pdf) return Promise.resolve();
@@ -620,22 +676,7 @@
         pages.setAttribute('data-role', 'pages');
         attachOutlineHost(viewer, pages);
         bindPageScroll(viewer);
-
-        var chain = Promise.resolve();
-        var pageNumber;
-        for (pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-          (function (n) {
-            chain = chain.then(function () {
-              if (token !== state.renderToken) return null;
-              return renderPage(pdf, n, viewer, token).then(function (pageEl) {
-                if (pageEl && token === state.renderToken) {
-                  pages.appendChild(pageEl);
-                }
-              });
-            });
-          })(pageNumber);
-        }
-        return chain.then(function () {
+        return renderPages(pdf, pages, viewer, token).then(function () {
           if (token !== state.renderToken) return;
           return finishDocumentRender(viewer);
         });
@@ -657,21 +698,7 @@
     pages.setAttribute('data-role', 'pages');
     attachOutlineHost(viewer, pages);
     bindPageScroll(viewer);
-    var chain = Promise.resolve();
-    var pageNumber;
-    for (pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      (function (n) {
-        chain = chain.then(function () {
-          if (token !== state.renderToken) return null;
-          return renderPage(pdf, n, viewer, token).then(function (pageEl) {
-            if (pageEl && token === state.renderToken) {
-              pages.appendChild(pageEl);
-            }
-          });
-        });
-      })(pageNumber);
-    }
-    return chain.then(function () {
+    return renderPages(pdf, pages, viewer, token).then(function () {
       if (token !== state.renderToken) return;
       return finishDocumentRender(viewer);
     });

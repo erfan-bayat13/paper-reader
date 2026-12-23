@@ -197,7 +197,7 @@
       viewer.setAttribute('data-citation-bound', 'true');
       viewer.addEventListener('pdf-viewer:documentloaded', function () {
         state.details = null;
-        refresh();
+        if (state.open) refresh();
       });
     }
     ensureToggle(viewer);
