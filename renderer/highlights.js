@@ -124,6 +124,8 @@
     syncSwatchState(ui.palette);
     var clear = ui.palette && ui.palette.querySelector('.highlight-clear');
     if (clear) clear.hidden = !state.editingId;
+    var explain = ui.palette && ui.palette.querySelector('.highlight-explain');
+    if (explain) explain.hidden = Boolean(state.editingId);
   }
 
   function markSelection(color) {
@@ -290,6 +292,28 @@
     palette.setAttribute('role', 'dialog');
     palette.setAttribute('aria-label', 'Choose highlight color');
     palette.appendChild(buildColorGroup());
+
+    var explain = doc().createElement('button');
+    explain.type = 'button';
+    explain.className = 'highlight-explain';
+    explain.textContent = 'Explain';
+    explain.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    explain.addEventListener('click', function () {
+      var selected =
+        global.PdfViewer && global.PdfViewer.getSelection ? global.PdfViewer.getSelection() : null;
+      var text = selected && selected.text ? selected.text : '';
+      if (!text) {
+        var range = currentSelection();
+        text = range ? range.toString().replace(/\s+/g, ' ').trim() : '';
+      }
+      hidePalette();
+      if (text && global.PaperChat && typeof global.PaperChat.ask === 'function') {
+        global.PaperChat.ask('Explain this passage:\n\n' + text);
+      }
+    });
+    palette.appendChild(explain);
 
     var clear = doc().createElement('button');
     clear.type = 'button';

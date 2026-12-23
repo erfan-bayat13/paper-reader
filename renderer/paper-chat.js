@@ -99,11 +99,11 @@
     });
   }
 
-  function ask() {
+  function ask(preset) {
     var root = host();
     var chat = api().chat;
     var field = root && root.querySelector('[data-chat-question]');
-    var question = field ? String(field.value || '').trim() : '';
+    var question = preset != null ? String(preset || '').trim() : field ? String(field.value || '').trim() : '';
     if (!question) return;
     if (!chat || typeof chat.ask !== 'function') {
       setNote('Paper chat is only available in the desktop app.', true);
@@ -111,7 +111,7 @@
     }
     var pendingHistory = history.slice();
     history.push({ role: 'user', content: question });
-    if (field) field.value = '';
+    if (field && preset == null) field.value = '';
     renderHistory();
     setNote('Reading the paper…', false);
     paperText()
@@ -129,7 +129,7 @@
       .catch(function (error) {
         history.pop();
         renderHistory();
-        if (field) field.value = question;
+        if (field && preset == null) field.value = question;
         setNote(error && error.message ? error.message : 'Chat failed', true);
       });
   }
@@ -211,7 +211,7 @@
     });
   }
 
-  global.PaperChat = { mount: mount };
+  global.PaperChat = { mount: mount, ask: ask };
 
   if (global.document) {
     if (global.document.readyState === 'loading') {
