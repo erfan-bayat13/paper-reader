@@ -45,8 +45,10 @@
 
 #reader-chat.reader-slot {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
+  min-height: 240px;
   padding-top: 12px;
 }
 
@@ -73,9 +75,10 @@
 
 .reader-chat-thread {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
-  height: 168px;
+  min-height: 280px;
   overflow: auto;
   padding: 10px;
   border: 1px solid var(--hairline);

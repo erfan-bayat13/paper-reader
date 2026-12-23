@@ -244,6 +244,20 @@ body.library-closed #library-sidebar {
   flex: 0 0 auto;
 }
 
+#reader-chat.reader-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+body.notes-open #reader-chat.reader-slot {
+  flex: 0 1 auto;
+  min-height: 180px;
+}
+
+body.notes-open .reader-chat-thread {
+  min-height: 200px;
+}
+
 .reader-more {
   margin-top: auto;
   padding: 8px 16px 16px;
