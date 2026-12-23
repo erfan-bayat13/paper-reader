@@ -36,17 +36,25 @@ async function synthesizeOpenAiSpeech(options) {
     throw makeError('Text is required.', 'TTS_TEXT_REQUIRED');
   }
 
+  const payload = {
+    model: opts.model || 'tts-1',
+    voice: voice,
+    input: text,
+  };
+  if (opts.speed != null || opts.pace != null) {
+    const speed = Number(opts.pace != null ? opts.pace : opts.speed);
+    if (Number.isFinite(speed)) {
+      payload.speed = Math.max(0.25, Math.min(4, speed));
+    }
+  }
+
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + apiKey,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      model: opts.model || 'tts-1',
-      voice: voice,
-      input: text,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response || !response.ok) {
@@ -86,11 +94,16 @@ async function synthesizeCustomSpeech(options) {
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: headers,
-    body: JSON.stringify({
-      text: text,
-      input: text,
-      voice: opts.voice || '',
-    }),
+    body: JSON.stringify(
+      Object.assign(
+        {
+          text: text,
+          input: text,
+          voice: opts.voice || '',
+        },
+        opts.pace != null || opts.speed != null ? { speed: opts.pace != null ? opts.pace : opts.speed } : {}
+      )
+    ),
   });
   if (!response || !response.ok) {
     const info = await readError(response);

@@ -2,8 +2,45 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 12px;
-  padding: 20px 16px 8px;
+  gap: 8px;
+  padding: 14px 16px 6px;
+}
+
+#reader-tts .tts-setting-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary, #6f6e69);
+  font-size: 12px;
+}
+
+#reader-tts .tts-setting-row[hidden],
+#reader-tts #tts-local-voices[hidden] {
+  display: none;
+}
+
+#reader-tts .tts-setting-row select,
+#reader-tts .tts-setting-row input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+
+#reader-tts .tts-setting-row select {
+  height: 26px;
+  border: 1px solid var(--hairline, #e4e2db);
+  border-radius: 8px;
+  background: var(--bg-surface, #f8f9fc);
+  color: var(--text-primary, #2b3040);
+  font: inherit;
+  font-size: 12px;
+}
+
+#reader-tts .tts-setting-row em {
+  font-style: normal;
+  color: var(--text-muted, #8b93a8);
+  font-size: 11px;
+  text-align: right;
 }
 
 #reader-tts .tts-voice-block {

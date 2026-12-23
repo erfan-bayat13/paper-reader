@@ -9,6 +9,7 @@
     "start": "electron .",
     "tts:setup": "node scripts/setup-tts.js",
     "test:tts": "node scripts/run-tts-tests.js",
+    "test:speech": "node scripts/test-speech-requests.js",
     "export": "node scripts/export-notes-and-highlights.js",
     "dist": "node scripts/dist.js",
     "dist:linux": "node scripts/dist.js linux",

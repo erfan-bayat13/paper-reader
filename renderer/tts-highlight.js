@@ -9,11 +9,32 @@
   var VIEWER_ID = 'pdf-viewer';
   var DEFAULT_ENGINE = 'kokoro';
   var DEFAULT_VOICE = 'af_heart';
+  var PREFS_KEY = 'paper-reader.speech-prefs';
   var VOICE_CHOICES = [
     { id: 'kokoro', label: 'Kokoro', engine: 'kokoro', voice: 'af_heart' },
     { id: 'phonon', label: 'Phonon', engine: 'phonon', voice: 'default' },
     { id: 'pocket', label: 'Pocket TTS', engine: 'pocket', voice: 'alba' },
   ];
+  var CLOUD_VOICES = {
+    elevenlabs: [
+      { id: 'JBFqnCBsd6RMkjVDRZzb', label: 'George' },
+      { id: 'EXAVITQu4vr4xnSDxMaL', label: 'Sarah' },
+      { id: 'onwK4e9ZLuTAKqWW03F9', label: 'Daniel' },
+    ],
+    gradium: [
+      { id: 'Bla6SbVMczYnOhfK', label: 'Marlowe' },
+      { id: '2rvLkgYrTjtRKncj', label: 'Warren' },
+      { id: 'jtEKaLYNn6iif5PR', label: 'Sydney' },
+      { id: 'KWJiFWu2O9nMPYcR', label: 'John' },
+      { id: 'So1JQqkLvBzUhTIP', label: 'Lydia' },
+      { id: 'A255XGZGUmCRQF3X', label: 'Jasper' },
+    ],
+    openai: ['alloy', 'ash', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer'].map(function (name) {
+      return { id: name, label: name };
+    }),
+  };
+  var KOKORO_FALLBACK = ['af_heart', 'af_bella', 'af_nicole', 'am_adam', 'am_michael', 'bf_emma', 'bm_george'];
+  var POCKET_FALLBACK = ['alba', 'anna', 'george', 'jane', 'jean', 'mary', 'michael', 'paul', 'vera'];
 
   var state = {
     words: [],
@@ -21,6 +42,8 @@
     boundCount: -1,
     engine: DEFAULT_ENGINE,
     voice: DEFAULT_VOICE,
+    pace: 1,
+    speed: 1,
     engines: [],
     playing: false,
     paused: false,
@@ -95,7 +118,13 @@
   function currentTime() {
     if (!state.audioContext) return state.offset;
     if (!state.playing || state.paused) return state.offset;
-    return state.offset + (state.audioContext.currentTime - state.startedAt);
+    return state.offset + (state.audioContext.currentTime - state.startedAt) * playbackRate();
+  }
+
+  function playbackRate() {
+    var speed = Number(state.speed);
+    if (!Number.isFinite(speed)) return 1;
+    return Math.max(0.75, Math.min(2, speed));
   }
 
   function indexForTime(time) {
@@ -225,6 +254,7 @@
     }
     var source = state.audioContext.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = playbackRate();
     source.connect(state.audioContext.destination);
     var offset = Math.max(0, offsetSeconds || 0);
     source.start(0, offset);
@@ -338,13 +368,8 @@
 
     async function synthesizeRange(range) {
       var provider = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
-      var result = await tts.synthesize({
-        text: rangeText(range),
-        engine: state.engine || DEFAULT_ENGINE,
-        voice: state.voice || DEFAULT_VOICE,
-        speed: 1,
-        provider: provider || 'local',
-      });
+      var payload = speechPayload(rangeText(range), provider);
+      var result = await tts.synthesize(payload);
       if (!result || result.ok === false) {
         throw new Error((result && result.error) || 'Synthesis failed');
       }
@@ -533,6 +558,101 @@
     if (value) select.value = value;
   }
 
+  function currentProvider() {
+    return global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
+  }
+
+  function paceRange(provider) {
+    if (provider === 'elevenlabs') return { min: 0.7, max: 1.2, step: 0.05 };
+    if (provider === 'openai' || provider === 'custom') return { min: 0.5, max: 2, step: 0.05 };
+    if (provider === 'gradium' || (provider === 'local' && state.engine === 'kokoro')) {
+      return { min: 0.5, max: 2, step: 0.05 };
+    }
+    return null;
+  }
+
+  function clamp(value, min, max, fallback) {
+    var number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(min, Math.min(max, number));
+  }
+
+  function readPrefs() {
+    try {
+      return JSON.parse(global.localStorage.getItem(PREFS_KEY) || '{}') || {};
+    } catch (_error) {
+      return {};
+    }
+  }
+
+  function writePrefs() {
+    var prefs = readPrefs();
+    prefs.engine = state.engine;
+    prefs.pace = state.pace;
+    prefs.speed = state.speed;
+    prefs.voices = prefs.voices || {};
+    prefs.voices[voicePrefKey()] = state.voice;
+    try {
+      global.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch (_error) {
+      /* ignore quota / private mode */
+    }
+  }
+
+  function voicePrefKey() {
+    var provider = currentProvider();
+    if (provider === 'local') return 'local:' + (state.engine || DEFAULT_ENGINE);
+    return provider;
+  }
+
+  function restorePrefs() {
+    var prefs = readPrefs();
+    if (prefs.engine) applyVoiceChoice(prefs.engine);
+    state.pace = clamp(prefs.pace, 0.5, 2, 1);
+    state.speed = clamp(prefs.speed, 0.75, 2, 1);
+    var storedVoice = prefs.voices && prefs.voices[voicePrefKey()];
+    if (storedVoice) state.voice = storedVoice;
+  }
+
+  function speakerOptions() {
+    var provider = currentProvider();
+    if (provider === 'local') {
+      var engine = selectedEngine();
+      var voices = (engine && engine.voices && engine.voices.length ? engine.voices : null) ||
+        (state.engine === 'pocket' ? POCKET_FALLBACK : state.engine === 'phonon' ? ['default'] : KOKORO_FALLBACK);
+      var english = voices.filter(function (voice) {
+        return state.engine !== 'kokoro' || /^(af_|am_|bf_|bm_)/.test(voice);
+      });
+      return (english.length ? english : voices).map(function (voice) {
+        return { value: voice, label: voice };
+      });
+    }
+    if (provider === 'custom') {
+      var custom = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current() : {};
+      var name = (custom.providers && custom.providers.custom && custom.providers.custom.voice) || custom.customVoice || state.voice || '';
+      return name ? [{ value: name, label: name }] : [{ value: '', label: 'Settings voice' }];
+    }
+    return (CLOUD_VOICES[provider] || []).map(function (voice) {
+      return { value: voice.id, label: voice.label };
+    });
+  }
+
+  function speechPayload(text, provider) {
+    var selected = provider || currentProvider() || 'local';
+    var payload = {
+      text: text,
+      engine: state.engine || DEFAULT_ENGINE,
+      voice: state.voice || DEFAULT_VOICE,
+      pace: state.pace,
+      speed: selected === 'local' ? state.pace : state.pace,
+      provider: selected,
+    };
+    if (selected === 'elevenlabs' || selected === 'gradium') {
+      payload.voiceId = state.voice;
+    }
+    return payload;
+  }
+
   function choiceForEngine(engineId) {
     for (var i = 0; i < VOICE_CHOICES.length; i++) {
       if (VOICE_CHOICES[i].engine === engineId) return VOICE_CHOICES[i];
@@ -548,12 +668,40 @@
 
   function refreshVoiceControls() {
     var host = global.document.getElementById('tts-voice');
-    if (!host) return;
-    applyVoiceChoice(state.engine || DEFAULT_ENGINE);
-    host.querySelectorAll('[data-voice-choice]').forEach(function (button) {
-      var selected = button.getAttribute('data-voice-choice') === state.engine;
-      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
-    });
+    var speaker = global.document.getElementById('tts-speaker');
+    var paceRow = global.document.getElementById('tts-pace-row');
+    var pace = global.document.getElementById('tts-pace');
+    var paceValue = global.document.getElementById('tts-pace-value');
+    var speed = global.document.getElementById('tts-speed');
+    var speedValue = global.document.getElementById('tts-speed-value');
+    var voiceBlock = global.document.getElementById('tts-local-voices');
+    var provider = currentProvider();
+    if (voiceBlock) voiceBlock.hidden = provider !== 'local';
+    if (host) {
+      host.querySelectorAll('[data-voice-choice]').forEach(function (button) {
+        var selected = button.getAttribute('data-voice-choice') === state.engine;
+        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      });
+    }
+    if (speaker) {
+      var options = speakerOptions();
+      if (!options.some(function (option) { return option.value === state.voice; })) {
+        state.voice = options[0] ? options[0].value : state.voice;
+      }
+      fillSelect(speaker, options, state.voice);
+    }
+    var range = paceRange(provider);
+    if (paceRow) paceRow.hidden = !range;
+    if (pace && range) {
+      pace.min = String(range.min);
+      pace.max = String(range.max);
+      pace.step = String(range.step);
+      state.pace = clamp(state.pace, range.min, range.max, 1);
+      pace.value = String(state.pace);
+    }
+    if (paceValue) paceValue.textContent = Number(state.pace).toFixed(2) + 'x';
+    if (speed) speed.value = String(state.speed);
+    if (speedValue) speedValue.textContent = Number(state.speed).toFixed(2) + 'x';
   }
 
   function buildToolbar(doc) {
@@ -578,18 +726,75 @@
       button.textContent = choice.label;
       button.addEventListener('click', function () {
         applyVoiceChoice(choice.id);
+        var stored = readPrefs();
+        var nextVoice = stored.voices && stored.voices['local:' + choice.engine];
+        state.voice = nextVoice || choice.voice;
+        writePrefs();
         refreshVoiceControls();
       });
       voiceChoices.appendChild(button);
     });
     voiceBlock.appendChild(voiceCaption);
     voiceBlock.appendChild(voiceChoices);
+    voiceBlock.id = 'tts-local-voices';
+
+    var speakerRow = doc.createElement('label');
+    speakerRow.className = 'tts-setting-row';
+    var speakerCaption = doc.createElement('span');
+    speakerCaption.textContent = 'Speaker';
+    var speaker = doc.createElement('select');
+    speaker.id = 'tts-speaker';
+    speaker.setAttribute('aria-label', 'Speaker or voice');
+    speaker.addEventListener('change', function () {
+      state.voice = speaker.value;
+      writePrefs();
+    });
+    speakerRow.appendChild(speakerCaption);
+    speakerRow.appendChild(speaker);
+
+    function settingSlider(id, label, min, max, step, value, onInput) {
+      var row = doc.createElement('label');
+      row.className = 'tts-setting-row';
+      row.id = id + '-row';
+      var caption = doc.createElement('span');
+      caption.textContent = label;
+      var input = doc.createElement('input');
+      input.type = 'range';
+      input.id = id;
+      input.min = String(min);
+      input.max = String(max);
+      input.step = String(step);
+      input.value = String(value);
+      input.setAttribute('aria-label', label);
+      var readout = doc.createElement('em');
+      readout.id = id + '-value';
+      readout.textContent = Number(value).toFixed(2) + 'x';
+      input.addEventListener('input', function () {
+        onInput(Number(input.value));
+        readout.textContent = Number(input.value).toFixed(2) + 'x';
+        writePrefs();
+      });
+      row.appendChild(caption);
+      row.appendChild(input);
+      row.appendChild(readout);
+      return row;
+    }
+
+    var paceRow = settingSlider('tts-pace', 'Pace', 0.5, 2, 0.05, state.pace, function (value) {
+      state.pace = value;
+    });
+    var speedRow = settingSlider('tts-speed', 'Speed', 0.75, 2, 0.05, state.speed, function (value) {
+      state.speed = value;
+    });
 
     var status = doc.createElement('div');
     status.className = 'tts-status';
     status.textContent = 'Ready';
 
     bar.appendChild(voiceBlock);
+    bar.appendChild(speakerRow);
+    bar.appendChild(paceRow);
+    bar.appendChild(speedRow);
     bar.appendChild(status);
     return bar;
   }
@@ -709,7 +914,8 @@
     try {
       var status = await tts.status();
       state.engines = (status && status.engines) || [];
-      applyVoiceChoice((status && status.defaultEngine) || DEFAULT_ENGINE);
+      if (!readPrefs().engine) applyVoiceChoice((status && status.defaultEngine) || DEFAULT_ENGINE);
+      restorePrefs();
       refreshVoiceControls();
       var engine = selectedEngine();
       if (engine && engine.available === false) {
@@ -728,6 +934,11 @@
 
     if (viewer.dataset.ttsMounted !== '1') {
       viewer.dataset.ttsMounted = '1';
+      restorePrefs();
+      global.document.addEventListener('paper-reader:tts-provider', function () {
+        restorePrefs();
+        refreshVoiceControls();
+      });
       var observer = new MutationObserver(function () {
         syncViewer();
       });
@@ -757,6 +968,9 @@
     toggle: togglePlay,
     stop: function () {
       stopPlayback(true);
+    },
+    prefs: function () {
+      return { engine: state.engine, voice: state.voice, pace: state.pace, speed: state.speed };
     },
     defaultEngine: DEFAULT_ENGINE,
     defaultVoice: DEFAULT_VOICE,
