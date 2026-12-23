@@ -19,6 +19,7 @@
       notes: [],
       highlights: [],
       comments: [],
+      explanations: [],
     };
   }
 
@@ -68,6 +69,7 @@
         notes: Array.isArray(parsed.notes) ? parsed.notes : [],
         highlights: Array.isArray(parsed.highlights) ? parsed.highlights : [],
         comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+        explanations: Array.isArray(parsed.explanations) ? parsed.explanations : [],
       };
     } catch (_error) {
       return emptyState();
@@ -107,6 +109,7 @@
                 notes: saved.notes,
                 highlights: saved.highlights,
                 comments: Array.isArray(saved.comments) ? saved.comments : [],
+                explanations: Array.isArray(saved.explanations) ? saved.explanations : [],
               };
             }
             return getState();
@@ -139,6 +142,7 @@
           notes: loaded && Array.isArray(loaded.notes) ? loaded.notes : [],
           highlights: loaded && Array.isArray(loaded.highlights) ? loaded.highlights : [],
           comments: loaded && Array.isArray(loaded.comments) ? loaded.comments : [],
+          explanations: loaded && Array.isArray(loaded.explanations) ? loaded.explanations : [],
         };
         notify();
         return getState();
@@ -302,6 +306,46 @@
     });
   }
 
+  function addExplanation(input) {
+    var source = input && typeof input.source === 'string' ? input.source.trim() : '';
+    var question = input && typeof input.question === 'string' ? input.question.trim() : '';
+    if (!source && !question) {
+      return Promise.reject(new Error('Explanation text is required'));
+    }
+    var explanation = {
+      id: createId('exp'),
+      paperId: paperIdOf(input && input.paperId),
+      source: source || question,
+      question: question || source,
+      answer: input && typeof input.answer === 'string' ? input.answer.trim() : '',
+      createdAt: nowIso(),
+    };
+    state.explanations = (state.explanations || []).concat([explanation]);
+    notify();
+    return persist().then(function () {
+      return clone(explanation);
+    });
+  }
+
+  function updateExplanation(id, patch) {
+    var found = null;
+    state.explanations = (state.explanations || []).map(function (explanation) {
+      if (explanation.id !== id) return explanation;
+      found = Object.assign({}, explanation);
+      if (patch && typeof patch.answer === 'string') {
+        found.answer = patch.answer.trim();
+      }
+      return found;
+    });
+    if (!found) {
+      return Promise.reject(new Error('Explanation not found'));
+    }
+    notify();
+    return persist().then(function () {
+      return clone(found);
+    });
+  }
+
   function removeComment(id) {
     state.comments = (state.comments || []).filter(function (comment) {
       return comment.id !== id;
@@ -323,6 +367,8 @@
     removeHighlight: removeHighlight,
     addComment: addComment,
     removeComment: removeComment,
+    addExplanation: addExplanation,
+    updateExplanation: updateExplanation,
     defaultPaperId: DEFAULT_PAPER_ID,
     localStorageKey: LOCAL_STORAGE_KEY,
   };

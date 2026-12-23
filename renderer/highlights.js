@@ -363,7 +363,10 @@
       }
       hidePalette();
       if (text && global.PaperChat && typeof global.PaperChat.ask === 'function') {
-        global.PaperChat.ask('Explain this passage:\n\n' + text);
+        global.PaperChat.ask('Explain this passage:\n\n' + text, {
+          explanation: true,
+          source: text,
+        });
       }
     });
     palette.appendChild(explain);

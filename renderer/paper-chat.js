@@ -99,11 +99,18 @@
     });
   }
 
-  function ask(preset) {
+  function paperId() {
+    return global.PdfViewer && global.PdfViewer.currentPaperId
+      ? global.PdfViewer.currentPaperId()
+      : 'default';
+  }
+
+  function ask(preset, options) {
     var root = host();
     var chat = api().chat;
     var field = root && root.querySelector('[data-chat-question]');
     var question = preset != null ? String(preset || '').trim() : field ? String(field.value || '').trim() : '';
+    var explanation = options && options.explanation ? options : null;
     if (!question) return;
     if (!chat || typeof chat.ask !== 'function') {
       setNote('Paper chat is only available in the desktop app.', true);
@@ -114,7 +121,28 @@
     if (field && preset == null) field.value = '';
     renderHistory();
     setNote('Reading the paper…', false);
-    paperText()
+    var explanationId = '';
+    var store = global.AnnotationStorage;
+    var recorded = Promise.resolve();
+    if (explanation && store && typeof store.addExplanation === 'function') {
+      recorded = store
+        .addExplanation({
+          paperId: paperId(),
+          source: explanation.source || question,
+          question: question,
+          answer: '',
+        })
+        .then(function (saved) {
+          explanationId = saved && saved.id ? saved.id : '';
+        })
+        .catch(function () {
+          explanationId = '';
+        });
+    }
+    recorded
+      .then(function () {
+        return paperText();
+      })
       .then(function (text) {
         return chat.ask({ question: question, paperText: text, history: pendingHistory });
       })
@@ -125,6 +153,9 @@
         history.push({ role: 'assistant', content: result.answer });
         renderHistory();
         setNote('', false);
+        if (explanationId && store && typeof store.updateExplanation === 'function') {
+          store.updateExplanation(explanationId, { answer: result.answer });
+        }
       })
       .catch(function (error) {
         history.pop();

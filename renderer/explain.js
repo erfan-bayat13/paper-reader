@@ -55,7 +55,10 @@
         var prompt = text
           ? 'Explain this figure, table, or formula:\n\n' + text
           : 'Explain the selected figure, table, or formula from this paper.';
-        global.PaperChat.ask(prompt);
+        global.PaperChat.ask(prompt, {
+          explanation: true,
+          source: text || 'Selected region',
+        });
       }
     });
     action.appendChild(button);
