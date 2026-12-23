@@ -126,6 +126,59 @@
     if (clear) clear.hidden = !state.editingId;
     var explain = ui.palette && ui.palette.querySelector('.highlight-explain');
     if (explain) explain.hidden = Boolean(state.editingId);
+    var latex = ui.palette && ui.palette.querySelector('.highlight-latex');
+    if (latex) latex.hidden = Boolean(state.editingId);
+  }
+
+  function toLatex(text) {
+    var source = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!source) return '';
+    var map = {
+      '−': '-',
+      '–': '-',
+      '×': '\\times ',
+      '·': '\\cdot ',
+      '≤': '\\leq ',
+      '≥': '\\geq ',
+      '≠': '\\neq ',
+      '≈': '\\approx ',
+      '∞': '\\infty ',
+      '∑': '\\sum ',
+      '∏': '\\prod ',
+      '∫': '\\int ',
+      '∂': '\\partial ',
+      '∇': '\\nabla ',
+      '√': '\\sqrt ',
+      α: '\\alpha ',
+      β: '\\beta ',
+      γ: '\\gamma ',
+      δ: '\\delta ',
+      ε: '\\epsilon ',
+      θ: '\\theta ',
+      λ: '\\lambda ',
+      μ: '\\mu ',
+      π: '\\pi ',
+      σ: '\\sigma ',
+      φ: '\\phi ',
+      ω: '\\omega ',
+      Γ: '\\Gamma ',
+      Δ: '\\Delta ',
+      Θ: '\\Theta ',
+      Λ: '\\Lambda ',
+      Σ: '\\Sigma ',
+      Φ: '\\Phi ',
+      Ω: '\\Omega ',
+    };
+    var out = '';
+    for (var i = 0; i < source.length; i += 1) {
+      var ch = source[i];
+      out += map[ch] || ch;
+    }
+    out = out.replace(/\s+/g, ' ').trim();
+    if (/^\$\$[\s\S]+\$\$$/.test(out) || /^\$[^$]+\$/.test(out) || /\\begin\{/.test(out)) {
+      return out;
+    }
+    return '$' + out + '$';
   }
 
   function markSelection(color) {
@@ -314,6 +367,43 @@
       }
     });
     palette.appendChild(explain);
+
+    var latex = doc().createElement('button');
+    latex.type = 'button';
+    latex.className = 'highlight-latex';
+    latex.textContent = 'Copy LaTeX';
+    latex.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    latex.addEventListener('click', function () {
+      var selected =
+        global.PdfViewer && global.PdfViewer.getSelection ? global.PdfViewer.getSelection() : null;
+      var text = selected && selected.text ? selected.text : '';
+      if (!text) {
+        var range = currentSelection();
+        text = range ? range.toString().replace(/\s+/g, ' ').trim() : '';
+      }
+      var converted = toLatex(text);
+      hidePalette();
+      if (!converted) {
+        setStatus('Select a formula to copy LaTeX.');
+        return;
+      }
+      var clipboard = global.navigator && global.navigator.clipboard;
+      if (clipboard && clipboard.writeText) {
+        clipboard.writeText(converted).then(
+          function () {
+            setStatus('Copied formula as LaTeX.');
+          },
+          function () {
+            setStatus('Could not copy LaTeX.');
+          }
+        );
+      } else {
+        setStatus('Could not copy LaTeX.');
+      }
+    });
+    palette.appendChild(latex);
 
     var clear = doc().createElement('button');
     clear.type = 'button';

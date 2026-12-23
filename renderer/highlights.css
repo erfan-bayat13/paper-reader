@@ -104,7 +104,7 @@
 }
 
 .highlight-explain,
-.highlight-explain,
+.highlight-latex,
 .highlight-clear {
   margin: 0;
   padding: 2px 8px;
@@ -122,7 +122,8 @@
   color: var(--accent-strong, #5f579e);
 }
 
-.highlight-explain[hidden] {
+.highlight-explain[hidden],
+.highlight-latex[hidden] {
   display: none;
 }
 
