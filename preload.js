@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld('paperReader', {
   chat: {
     ask: (payload) => ipcRenderer.invoke('chat:ask', payload),
   },
+  links: {
+    preview: (url) => ipcRenderer.invoke('links:preview', url),
+  },
   library: {
     list: () => ipcRenderer.invoke('library:list'),
     importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),

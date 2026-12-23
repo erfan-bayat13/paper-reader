@@ -193,7 +193,14 @@
     markCitations();
   }
 
-  global.CitationCard = { mount: mount, hide: hidePopup };
+  global.CitationCard = {
+    mount: mount,
+    hide: hidePopup,
+    show: function (number, rect) {
+      if (!number || !rect) return;
+      showForNumber(String(number), rect);
+    },
+  };
 
   if (global.document) {
     if (global.document.readyState === 'loading') {

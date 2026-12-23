@@ -487,6 +487,11 @@
       textLayer.setAttribute('aria-label', 'Page ' + pageNumber + ' text');
       pageEl.appendChild(textLayer);
 
+      var linkLayer = doc.createElement('div');
+      linkLayer.className = 'pdf-link-layer';
+      linkLayer.setAttribute('aria-label', 'Page ' + pageNumber + ' links');
+      pageEl.appendChild(linkLayer);
+
       var context = canvas.getContext('2d', { alpha: false });
       var transform =
         outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
@@ -510,9 +515,59 @@
           });
           return layer.render().then(function () {
             splitTextLayerIntoWords(textLayer, pageNumber);
-            return pageEl;
+            return page.getAnnotations();
           });
+        })
+        .then(function (annotations) {
+          if (!annotations || token !== state.renderToken) return pageEl;
+          renderLinkLayer(linkLayer, annotations, viewport, pageNumber);
+          return pageEl;
         });
+    });
+  }
+
+  function linkKind(annotation) {
+    var dest = annotation && annotation.dest;
+    var destName = typeof dest === 'string' ? dest : '';
+    if (/^cite\./i.test(destName)) return 'cite';
+    if (annotation && (annotation.url || annotation.unsafeUrl)) return 'url';
+    if (dest != null) return 'dest';
+    return '';
+  }
+
+  function renderLinkLayer(linkLayer, annotations, viewport, pageNumber) {
+    (annotations || []).forEach(function (annotation) {
+      if (!annotation || annotation.subtype !== 'Link' || !annotation.rect) return;
+      var kind = linkKind(annotation);
+      if (!kind) return;
+      var rect = viewport.convertToViewportRectangle(annotation.rect);
+      var left = Math.min(rect[0], rect[2]);
+      var top = Math.min(rect[1], rect[3]);
+      var width = Math.abs(rect[0] - rect[2]);
+      var height = Math.abs(rect[1] - rect[3]);
+      if (width < 2 || height < 2) return;
+      var link = linkLayer.ownerDocument.createElement('a');
+      link.className = 'pdf-link pdf-link-' + kind;
+      link.href = '#';
+      link.style.left = left + 'px';
+      link.style.top = top + 'px';
+      link.style.width = width + 'px';
+      link.style.height = height + 'px';
+      link.dataset.kind = kind;
+      link.dataset.page = String(pageNumber);
+      if (kind === 'url') {
+        link.dataset.url = annotation.url || annotation.unsafeUrl || '';
+        link.title = link.dataset.url;
+      } else {
+        link.dataset.dest = typeof annotation.dest === 'string' ? annotation.dest : JSON.stringify(annotation.dest);
+      }
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (kind === 'dest') {
+          goToDestination(annotation.dest);
+        }
+      });
+      linkLayer.appendChild(link);
     });
   }
 
@@ -807,6 +862,65 @@
             });
       return pagePromise.then(function (pageNumber) {
         return goToPage(pageNumber);
+      });
+    });
+  }
+
+  function previewDestination(dest) {
+    var pdf = state.pdf;
+    if (!pdf || dest == null) return Promise.resolve(null);
+    var parsed = dest;
+    if (typeof dest === 'string' && dest.charAt(0) === '[') {
+      try {
+        parsed = JSON.parse(dest);
+      } catch (_error) {
+        parsed = dest;
+      }
+    }
+    return resolveDestination(parsed).then(function (explicit) {
+      if (!explicit || !explicit[0]) return null;
+      var pagePromise =
+        typeof explicit[0] === 'number'
+          ? Promise.resolve(explicit[0] + 1)
+          : pdf.getPageIndex(explicit[0]).then(function (index) {
+              return index + 1;
+            });
+      var destY = null;
+      if (explicit[1] && (explicit[1].name === 'XYZ' || explicit[1].name === 'FitH' || explicit[1].name === 'FitBH')) {
+        destY = explicit[1].name === 'XYZ' ? explicit[3] : explicit[2];
+      }
+      return pagePromise.then(function (pageNumber) {
+        return pdf.getPage(pageNumber).then(function (page) {
+          return page.getTextContent().then(function (content) {
+            var items = content.items || [];
+            var start = 0;
+            if (typeof destY === 'number') {
+              var best = Infinity;
+              items.forEach(function (item, index) {
+                var y = item.transform && item.transform[5];
+                if (typeof y !== 'number') return;
+                var delta = Math.abs(y - destY);
+                if (delta < best) {
+                  best = delta;
+                  start = index;
+                }
+              });
+            }
+            var text = items
+              .slice(start, start + 48)
+              .map(function (item) {
+                return item.str || '';
+              })
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 420);
+            return {
+              pageNumber: pageNumber,
+              text: text,
+            };
+          });
+        });
       });
     });
   }
@@ -1501,6 +1615,9 @@
     },
     goToPage: goToPage,
     goToDestination: goToDestination,
+    previewDestination: function (dest) {
+      return previewDestination(dest);
+    },
     getSelection: selectionOffsets,
     getHighlight: function (highlightId) {
       var annotations = global.AnnotationStorage;
