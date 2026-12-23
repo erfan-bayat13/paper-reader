@@ -27,6 +27,9 @@ KOKORO_MODEL = MODEL_DIR / "kokoro-v1.0.int8.onnx"
 KOKORO_VOICES = MODEL_DIR / "voices-v1.0.bin"
 
 _kokoro = None
+_phonon = None
+_pocket = None
+_pocket_states: dict[str, object] = {}
 
 
 def _reply(payload: dict) -> None:
@@ -179,15 +182,20 @@ def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
 
 
 def _load_phonon():
+    global _phonon
+    if _phonon is not None:
+        return _phonon
     import ptts
 
     local_model = MODEL_DIR / "phonon"
     if local_model.is_dir() and any(local_model.iterdir()):
         try:
-            return ptts.TTS(str(local_model), lang="en")
+            _phonon = ptts.TTS(str(local_model), lang="en")
+            return _phonon
         except Exception:
             pass
-    return ptts.TTS(lang="en")
+    _phonon = ptts.TTS(lang="en")
+    return _phonon
 
 
 def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
@@ -208,14 +216,35 @@ def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
     }
 
 
-def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
-    voice = voice or "alba"
+def _load_pocket():
+    global _pocket
+    if _pocket is not None:
+        return _pocket
     timestamped = _optional_import("pocket_tts_timestamped")
     if timestamped is not None:
         from pocket_tts_timestamped import TTSModel
+    else:
+        from pocket_tts import TTSModel
 
-        model = TTSModel.load_model()
-        state = model.get_state_for_audio_prompt(voice)
+    _pocket = TTSModel.load_model()
+    return _pocket
+
+
+def _pocket_state(model, voice: str):
+    cached = _pocket_states.get(voice)
+    if cached is not None:
+        return cached
+    state = model.get_state_for_audio_prompt(voice)
+    _pocket_states[voice] = state
+    return state
+
+
+def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
+    voice = voice or "alba"
+    timestamped = _optional_import("pocket_tts_timestamped")
+    model = _load_pocket()
+    state = _pocket_state(model, voice)
+    if timestamped is not None:
         result = model.generate_audio_with_timestamps(state, text)
         audio = result.audio
         samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
@@ -233,10 +262,6 @@ def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
         words = align_words(split_words(text), native, duration)
         timing = "native"
     else:
-        from pocket_tts import TTSModel
-
-        model = TTSModel.load_model()
-        state = model.get_state_for_audio_prompt(voice)
         audio = model.generate_audio(state, text)
         samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
         sample_rate = int(model.sample_rate)

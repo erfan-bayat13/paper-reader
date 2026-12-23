@@ -68,7 +68,26 @@
     chunkIndex: 0,
     ranges: [],
     playId: 0,
+    chunkJobs: [],
+    bodyWordLimit: 0,
+    generateStartedAt: 0,
   };
+
+  function speechSkip() {
+    return global.SpeechSkip || null;
+  }
+
+  function bodyLimit() {
+    var skip = speechSkip();
+    if (skip && typeof skip.bodyWordCount === 'function') {
+      return skip.bodyWordCount(state.words);
+    }
+    return state.words.length;
+  }
+
+  function readableWordCount() {
+    return state.bodyWordLimit || bodyLimit() || state.words.length;
+  }
 
   function viewerEl() {
     return global.document.getElementById(VIEWER_ID);
@@ -107,8 +126,15 @@
       state.preparedKey &&
         state.preparedKey === currentAudioKey() &&
         state.chunks.length &&
-        state.chunks.every(Boolean) &&
+        state.chunks[0] &&
         state.ranges.length === state.chunks.length
+    );
+  }
+
+  function preparedAudioComplete() {
+    return Boolean(
+      preparedAudioReady() &&
+        state.chunks.every(Boolean)
     );
   }
 
@@ -119,6 +145,7 @@
       state.chunks = [];
       state.ranges = [];
       state.chunkIndex = 0;
+      state.chunkJobs = [];
     }
   }
 
@@ -344,10 +371,12 @@
 
   function sentenceRanges(fromIndex) {
     var ranges = [];
+    var limit = readableWordCount();
     var start = fromIndex || 0;
-    for (var i = start; i < state.words.length; i++) {
+    if (start >= limit) return ranges;
+    for (var i = start; i < limit; i++) {
       var text = state.words[i].text || '';
-      if (/[.!?]["')\]]?$/.test(text) || i === state.words.length - 1) {
+      if (/[.!?]["')\]]?$/.test(text) || i === limit - 1) {
         ranges.push({ start: start, end: i + 1 });
         start = i + 1;
       }
@@ -357,8 +386,9 @@
 
   function rangeText(range) {
     if (state.speechWords && state.speechWords.length) {
-      var start = mapIndex(range.start, state.words.length, state.speechWords.length);
-      var end = Math.max(start + 1, mapIndex(range.end, state.words.length, state.speechWords.length));
+      var fromCount = readableWordCount() || state.words.length;
+      var start = mapIndex(range.start, fromCount, state.speechWords.length);
+      var end = Math.max(start + 1, mapIndex(range.end, fromCount, state.speechWords.length));
       return state.speechWords.slice(start, end).join(' ');
     }
     return state.words
@@ -383,7 +413,11 @@
       return Promise.resolve('pdf');
     }
     return apiLib.readTtsText(paper.id).then(function (text) {
-      var words = String(text || '')
+      var skip = speechSkip();
+      var cleaned = skip && typeof skip.stripTrailingSpeechText === 'function'
+        ? skip.stripTrailingSpeechText(text)
+        : text;
+      var words = String(cleaned || '')
         .split(/\s+/)
         .filter(Boolean);
       state.speechWords = words.length ? words : null;
@@ -448,11 +482,26 @@
           : chunk.result.engine === 'pocket'
             ? 'Pocket TTS'
             : chunk.result.engine;
+    if (state.generating) {
+      setStatus('Generating audio');
+      return;
+    }
     setStatus(
       engineLabel +
         (speechSource === 'arxiv' ? ' · arXiv text' : '') +
         (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
     );
+  }
+
+  function ensureChunk(index) {
+    if (state.chunks[index]) return Promise.resolve(state.chunks[index]);
+    if (state.chunkJobs[index]) return state.chunkJobs[index];
+    var job = synthesizeRange(state.ranges[index]).then(function (chunk) {
+      state.chunks[index] = chunk;
+      return chunk;
+    });
+    state.chunkJobs[index] = job;
+    return job;
   }
 
   function waitForChunkEnd() {
@@ -474,13 +523,12 @@
       var chunk = state.chunks[i];
       if (!chunk) {
         if (!state.generating) setGeneratingUi(true);
-        chunk = nextChunk ? await nextChunk : await synthesizeRange(ranges[i]);
-        state.chunks[i] = chunk;
+        chunk = nextChunk ? await nextChunk : await ensureChunk(i);
         if (!state.generating) setGeneratingUi(false);
       }
       if (token !== state.synthesisToken || playId !== state.playId) return;
       if (i + 1 < ranges.length && !state.chunks[i + 1]) {
-        nextChunk = synthesizeRange(ranges[i + 1]);
+        nextChunk = ensureChunk(i + 1);
       } else {
         nextChunk = null;
       }
@@ -502,18 +550,36 @@
       throw new Error('Open a paper first.');
     }
     var speechSource = await loadSpeechSource();
+    state.bodyWordLimit = bodyLimit();
     var ranges = sentenceRanges(0);
     if (!ranges.length) {
       throw new Error('No words to read');
     }
     state.ranges = ranges;
-    state.chunks = [];
+    state.chunks = ranges.map(function () {
+      return null;
+    });
+    state.chunkJobs = [];
     state.preparedSource = speechSource;
-    for (var i = 0; i < ranges.length; i++) {
-      state.chunks[i] = await synthesizeRange(ranges[i]);
-    }
+    await ensureChunk(0);
     state.preparedKey = currentAudioKey();
+    startPreparedPlayback();
+    for (var i = 1; i < ranges.length; i++) {
+      if (!state.generating) break;
+      await ensureChunk(i);
+    }
     return speechSource;
+  }
+
+  function startPreparedPlayback() {
+    if (state.playing || state.paused) return;
+    if (!state.chunks[0]) return;
+    stopPlayback(false);
+    state.playId += 1;
+    state.playFrom = playFrom;
+    playFrom(0, 0).catch(function (error) {
+      setStatus(error && error.message ? error.message : 'Could not generate audio');
+    });
   }
 
   async function generateAudio() {
@@ -529,11 +595,12 @@
     }
     stopPlayback(true);
     state.generating = true;
+    state.generateStartedAt = Date.now();
     setGeneratingUi(true);
     refreshVoiceControls();
     try {
       await preparePaperAudio();
-      setStatus('Audio ready');
+      if (!state.playing && !state.paused) setStatus('Audio ready');
     } catch (error) {
       state.preparedKey = '';
       setStatus(error && error.message ? error.message : 'Could not generate audio');
@@ -541,7 +608,24 @@
       state.generating = false;
       setGeneratingUi(false);
       refreshVoiceControls();
-      if (state.preparedKey) setStatus('Audio ready');
+      if (state.preparedKey && !state.playing && !state.paused) setStatus('Audio ready');
+      else if (state.preparedKey && state.paused) setStatus('Paused');
+      else if (state.preparedKey && state.playing && state.chunks[state.chunkIndex]) {
+        var chunk = state.chunks[state.chunkIndex];
+        var engineLabel =
+          chunk.result.engine === 'kokoro'
+            ? 'Kokoro'
+            : chunk.result.engine === 'phonon'
+              ? 'Phonon'
+              : chunk.result.engine === 'pocket'
+                ? 'Pocket TTS'
+                : chunk.result.engine;
+        setStatus(
+          engineLabel +
+            (state.preparedSource === 'arxiv' ? ' · arXiv text' : '') +
+            (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
+        );
+      }
     }
   }
 
@@ -564,6 +648,7 @@
 
     var startIndex = fromIndex || 0;
     var reuse = preparedAudioReady() && startIndex === 0;
+    if (state.generating && !reuse) return;
     stopPlayback(false);
     var token = ++state.synthesisToken;
     state.playId += 1;
@@ -574,8 +659,12 @@
         setGeneratingUi(true);
         var speechSource = await loadSpeechSource();
         state.preparedSource = speechSource;
+        state.bodyWordLimit = bodyLimit();
         state.ranges = sentenceRanges(startIndex);
-        state.chunks = [];
+        state.chunks = state.ranges.map(function () {
+          return null;
+        });
+        state.chunkJobs = [];
         state.chunkIndex = 0;
         state.preparedKey = '';
       }
@@ -663,7 +752,7 @@
   }
 
   function togglePlay() {
-    if (state.generating) return;
+    if (state.generating && !preparedAudioReady()) return;
     if (state.playing && !state.paused) pauseReading();
     else if (state.paused) resumeReading();
     else startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
@@ -1096,8 +1185,9 @@
     var nodes = wordElements();
     state.nodes = nodes;
     state.words = nodes.map(function (node) {
-      return { text: (node.textContent || '').trim() };
+      return { text: (node.textContent || '').trim(), page: node.dataset.page || '' };
     });
+    state.bodyWordLimit = bodyLimit();
     nodes.forEach(function (node, index) {
       if (node.dataset.ttsBound === '1') return;
       node.dataset.ttsBound = '1';

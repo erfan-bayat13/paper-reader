@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
+const { stripTrailingSpeechText } = require('./lib/speech-skip');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 const gradium = require('./tts/gradium');
@@ -771,7 +772,7 @@ ipcMain.handle('library:read-tts-text', (_event, id) => {
   if (!isInsideLibrary(textPath) || !fs.existsSync(textPath)) {
     return '';
   }
-  return fs.readFileSync(textPath, 'utf8');
+  return stripTrailingSpeechText(fs.readFileSync(textPath, 'utf8'));
 });
 
 ipcMain.handle('providers:status', async () => {
