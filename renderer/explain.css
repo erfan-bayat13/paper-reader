@@ -1,0 +1,38 @@
+/* Region explain. A Ctrl-drag box and a small Explain action. */
+
+.pdf-region-box {
+  position: fixed;
+  z-index: 18;
+  pointer-events: none;
+  border: 1.5px solid rgba(123, 113, 196, 0.85);
+  background: rgba(123, 113, 196, 0.12);
+  border-radius: 4px;
+}
+
+.pdf-region-action {
+  position: fixed;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--bg-surface, #f8f9fc);
+  border: 1px solid var(--hairline-strong, rgba(0, 0, 0, 0.12));
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.pdf-region-action[hidden] {
+  display: none;
+}
+
+.pdf-region-explain {
+  margin: 0;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft, #eae6f6);
+  color: var(--accent-strong, #5f579e);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}

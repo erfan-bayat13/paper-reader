@@ -99,11 +99,18 @@
     });
   }
 
-  function ask() {
+  function paperId() {
+    return global.PdfViewer && global.PdfViewer.currentPaperId
+      ? global.PdfViewer.currentPaperId()
+      : 'default';
+  }
+
+  function ask(preset, options) {
     var root = host();
     var chat = api().chat;
     var field = root && root.querySelector('[data-chat-question]');
-    var question = field ? String(field.value || '').trim() : '';
+    var question = preset != null ? String(preset || '').trim() : field ? String(field.value || '').trim() : '';
+    var explanation = options && options.explanation ? options : null;
     if (!question) return;
     if (!chat || typeof chat.ask !== 'function') {
       setNote('Paper chat is only available in the desktop app.', true);
@@ -111,10 +118,31 @@
     }
     var pendingHistory = history.slice();
     history.push({ role: 'user', content: question });
-    if (field) field.value = '';
+    if (field && preset == null) field.value = '';
     renderHistory();
     setNote('Reading the paper…', false);
-    paperText()
+    var explanationId = '';
+    var store = global.AnnotationStorage;
+    var recorded = Promise.resolve();
+    if (explanation && store && typeof store.addExplanation === 'function') {
+      recorded = store
+        .addExplanation({
+          paperId: paperId(),
+          source: explanation.source || question,
+          question: question,
+          answer: '',
+        })
+        .then(function (saved) {
+          explanationId = saved && saved.id ? saved.id : '';
+        })
+        .catch(function () {
+          explanationId = '';
+        });
+    }
+    recorded
+      .then(function () {
+        return paperText();
+      })
       .then(function (text) {
         return chat.ask({ question: question, paperText: text, history: pendingHistory });
       })
@@ -125,11 +153,13 @@
         history.push({ role: 'assistant', content: result.answer });
         renderHistory();
         setNote('', false);
+        if (explanationId && store && typeof store.updateExplanation === 'function') {
+          store.updateExplanation(explanationId, { answer: result.answer });
+        }
       })
       .catch(function (error) {
-        history.pop();
         renderHistory();
-        if (field) field.value = question;
+        if (field && preset == null) field.value = question;
         setNote(error && error.message ? error.message : 'Chat failed', true);
       });
   }
@@ -167,6 +197,26 @@
     log.setAttribute('data-chat-log', '');
     log.setAttribute('aria-live', 'polite');
 
+    var starters = doc.createElement('div');
+    starters.className = 'reader-chat-starters';
+    starters.setAttribute('role', 'group');
+    starters.setAttribute('aria-label', 'Starter questions');
+    [
+      { label: 'Core idea', question: 'What is the core idea of this paper?' },
+      { label: 'Prior work', question: 'How does this paper differ from prior work?' },
+      { label: 'Limitations', question: 'What are the limitations of this paper?' },
+    ].forEach(function (item) {
+      var button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'reader-chat-starter';
+      button.textContent = item.label;
+      button.title = item.question;
+      button.addEventListener('click', function () {
+        ask(item.question);
+      });
+      starters.appendChild(button);
+    });
+
     var composer = doc.createElement('div');
     composer.className = 'reader-chat-composer';
     var question = doc.createElement('input');
@@ -186,6 +236,7 @@
 
     root.appendChild(header);
     root.appendChild(log);
+    root.appendChild(starters);
     root.appendChild(composer);
     root.appendChild(note);
     renderHistory();
@@ -211,7 +262,7 @@
     });
   }
 
-  global.PaperChat = { mount: mount };
+  global.PaperChat = { mount: mount, ask: ask };
 
   if (global.document) {
     if (global.document.readyState === 'loading') {

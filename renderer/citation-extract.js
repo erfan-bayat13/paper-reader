@@ -220,17 +220,75 @@
 
     return refs
       .map(function (ref) {
+        var text = ref.text
+          .replace(/\s+/g, ' ')
+          .replace(/\s+([,.;:])/g, '$1')
+          .trim();
+        var parsed = parseReferenceFields(text);
         return {
           number: ref.number,
-          text: ref.text
-            .replace(/\s+/g, ' ')
-            .replace(/\s+([,.;:])/g, '$1')
-            .trim(),
+          text: text,
+          title: parsed.title,
+          authors: parsed.authors,
+          abstract: parsed.abstract,
         };
       })
       .filter(function (ref) {
         return ref.text;
       });
+  }
+
+  function parseReferenceFields(text) {
+    var source = String(text || '').replace(/\s+/g, ' ').trim();
+    var abstract = '';
+    var absMatch = source.match(/\bAbstract[:.\s]+(.+)$/i);
+    if (absMatch) {
+      abstract = absMatch[1].trim();
+      source = source.slice(0, absMatch.index).trim();
+    }
+    var authors = '';
+    var title = '';
+    var splitAt = firstAuthorBreak(source);
+    if (splitAt > 0) {
+      authors = source.slice(0, splitAt).replace(/\.$/, '').trim();
+      title = source
+        .slice(splitAt + 1)
+        .replace(/^\s+/, '')
+        .split(/\.\s+/)[0]
+        .replace(/\.$/, '')
+        .trim();
+    } else {
+      title = source.split(/\.\s+/)[0].replace(/\.$/, '').trim();
+    }
+    if (!title) title = source;
+    return { title: title, authors: authors, abstract: abstract };
+  }
+
+  function looksLikeAuthorList(before) {
+    if (/,| and /.test(before)) return true;
+    var words = String(before || '')
+      .replace(/[∗*†‡§¶]/g, '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (words.length < 2 || words.length > 6) return false;
+    return words.every(function (word) {
+      return /^[\p{Lu}]/u.test(word);
+    });
+  }
+
+  function firstAuthorBreak(text) {
+    var re = /\.\s+/g;
+    var match;
+    while ((match = re.exec(text))) {
+      var before = text.slice(0, match.index);
+      var lastWord = (before.split(/\s+/).pop() || '').replace(/[^A-Za-z]/g, '');
+      if (/^[A-Z]$/.test(lastWord)) continue;
+      if (looksLikeAuthorList(before)) {
+        return match.index;
+      }
+    }
+    return -1;
   }
 
   function extractCitationDetails(pageTexts) {
@@ -285,6 +343,7 @@
 
   var api = {
     extractCitationDetails: extractCitationDetails,
+    parseReferenceFields: parseReferenceFields,
   };
 
   global.CitationExtract = api;

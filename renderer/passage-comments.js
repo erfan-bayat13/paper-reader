@@ -117,9 +117,11 @@
 
   function showToolbar() {
     var selected = global.PdfViewer && global.PdfViewer.getSelection && global.PdfViewer.getSelection();
+    var native = doc().getSelection && doc().getSelection();
+    var nativeText = native && !native.isCollapsed ? String(native.toString() || '').trim() : '';
     var toolbar = doc().getElementById(TOOLBAR_ID);
     if (!toolbar) return;
-    if (!selected) {
+    if (!selected && !nativeText) {
       toolbar.hidden = true;
       return;
     }
@@ -321,8 +323,20 @@
     commentBtn.dataset.action = 'comment';
     commentBtn.textContent = 'Comment';
 
+    var explainBtn = documentRef.createElement('button');
+    explainBtn.type = 'button';
+    explainBtn.dataset.action = 'explain';
+    explainBtn.textContent = 'Explain';
+
+    var latexBtn = documentRef.createElement('button');
+    latexBtn.type = 'button';
+    latexBtn.dataset.action = 'latex';
+    latexBtn.textContent = 'Copy LaTeX';
+
     toolbar.appendChild(highlightBtn);
     toolbar.appendChild(commentBtn);
+    toolbar.appendChild(explainBtn);
+    toolbar.appendChild(latexBtn);
     documentRef.body.appendChild(toolbar);
 
     var card = documentRef.createElement('div');
@@ -375,6 +389,12 @@
     commentBtn.addEventListener('mousedown', function (event) {
       event.preventDefault();
     });
+    explainBtn.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    latexBtn.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
 
     highlightBtn.addEventListener('click', function () {
       ensureHighlightFromSelection().then(function () {
@@ -387,6 +407,20 @@
         hideToolbar();
         if (info) openCommentCard(info.id);
       });
+    });
+
+    explainBtn.addEventListener('click', function () {
+      hideToolbar();
+      if (global.PaperHighlights && global.PaperHighlights.explainSelection) {
+        global.PaperHighlights.explainSelection();
+      }
+    });
+
+    latexBtn.addEventListener('click', function () {
+      hideToolbar();
+      if (global.PaperHighlights && global.PaperHighlights.copyLatexFromSelection) {
+        global.PaperHighlights.copyLatexFromSelection();
+      }
     });
 
     cancel.addEventListener('click', function () {

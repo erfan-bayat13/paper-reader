@@ -173,6 +173,10 @@
               });
             details.formatted = global.CitationExtract.extractCitationDetails(pages).formatted;
           }
+          details.paperId =
+            global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function'
+              ? global.PdfViewer.currentPaperId() || ''
+              : '';
           state.details = details;
           global.CitationDetails = details;
           renderDetails(panel, details);

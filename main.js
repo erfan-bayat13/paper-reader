@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -621,6 +621,80 @@ ipcMain.handle('providers:catalog', () => {
 
 ipcMain.handle('providers:save', async (_event, payload) => {
   return getSecretStore().save(payload);
+});
+
+function clipSummary(text, max) {
+  const source = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (source.length <= max) return source;
+  return source.slice(0, max).replace(/\s+\S*$/, '') + '…';
+}
+
+function summarizeHtml(html, url) {
+  const source = String(html || '');
+  const titleMatch = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const descMatch =
+    source.match(/<meta\b[^>]*name=["']description["'][^>]*content=["']([^"']+)["'][^>]*>/i) ||
+    source.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*name=["']description["'][^>]*>/i) ||
+    source.match(/<meta\b[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["'][^>]*>/i);
+  const abstractMatch =
+    source.match(/<blockquote\b[^>]*class=["'][^"']*abstract[^"']*["'][^>]*>([\s\S]*?)<\/blockquote>/i) ||
+    source.match(/<div\b[^>]*class=["'][^"']*abstract[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+  function strip(value) {
+    return String(value || '')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  const title = strip(titleMatch ? titleMatch[1] : '');
+  const summary = clipSummary(strip((abstractMatch && abstractMatch[1]) || (descMatch && descMatch[1]) || ''), 280);
+  if (!title && !summary) {
+    return { ok: false, error: 'No summary could be formed from the page.', url: url };
+  }
+  return { ok: true, url: url, title: title, summary: summary };
+}
+
+ipcMain.handle('clipboard:write', (_event, text) => {
+  clipboard.writeText(String(text || ''));
+  return clipboard.readText() === String(text || '');
+});
+
+ipcMain.handle('links:preview', async (_event, rawUrl) => {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || ''));
+  } catch (_error) {
+    return { ok: false, error: 'That link could not be read.' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Only web links can be summarized.' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(parsed.href, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'PaperReader/0.1', Accept: 'text/html,application/xhtml+xml' },
+    });
+    if (!response.ok) {
+      return { ok: false, error: 'The linked page could not be opened.' };
+    }
+    const html = String(await response.text()).slice(0, 200000);
+    return summarizeHtml(html, parsed.href);
+  } catch (_error) {
+    return { ok: false, error: 'The linked page could not be opened.' };
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 ipcMain.handle('chat:ask', async (_event, payload) => {

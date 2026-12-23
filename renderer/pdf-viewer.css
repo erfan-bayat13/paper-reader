@@ -365,6 +365,19 @@
   height: 100%;
 }
 
+#pdf-viewer .pdf-link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#pdf-viewer .pdf-link {
+  position: absolute;
+  pointer-events: auto;
+  background: transparent;
+}
+
 #pdf-viewer .textLayer {
   position: absolute;
   inset: 0;

@@ -10,6 +10,7 @@ const MAX_HIGHLIGHT_TEXT = 8000;
 const MAX_ID_LENGTH = 80;
 const MAX_PAPER_ID_LENGTH = 200;
 const MAX_ITEMS = 5000;
+const MAX_EXPLANATION_TEXT = 20000;
 
 function emptyState() {
   return {
@@ -17,6 +18,7 @@ function emptyState() {
     notes: [],
     highlights: [],
     comments: [],
+    explanations: [],
   };
 }
 
@@ -126,6 +128,26 @@ function normalizeComment(raw) {
   };
 }
 
+function normalizeExplanation(raw) {
+  if (!isPlainObject(raw)) {
+    return null;
+  }
+  const id = asId(raw.id);
+  const source = asString(raw.source, MAX_HIGHLIGHT_TEXT).trim();
+  const question = asString(raw.question, MAX_NOTE_LENGTH).trim();
+  if (!id || (!source && !question)) {
+    return null;
+  }
+  return {
+    id,
+    paperId: asPaperId(raw.paperId),
+    source: source || question,
+    question: question || source,
+    answer: asString(raw.answer, MAX_EXPLANATION_TEXT).trim(),
+    createdAt: asIsoDate(raw.createdAt),
+  };
+}
+
 function uniqueById(items) {
   const seen = new Set();
   const result = [];
@@ -148,6 +170,7 @@ function normalizeState(raw) {
   const notes = Array.isArray(raw.notes) ? raw.notes : [];
   const highlights = Array.isArray(raw.highlights) ? raw.highlights : [];
   const comments = Array.isArray(raw.comments) ? raw.comments : [];
+  const explanations = Array.isArray(raw.explanations) ? raw.explanations : [];
 
   state.notes = uniqueById(notes.map(normalizeNote).filter(Boolean)).slice(0, MAX_ITEMS);
   state.highlights = uniqueById(highlights.map(normalizeHighlight).filter(Boolean)).slice(
@@ -155,6 +178,10 @@ function normalizeState(raw) {
     MAX_ITEMS
   );
   state.comments = uniqueById(comments.map(normalizeComment).filter(Boolean)).slice(0, MAX_ITEMS);
+  state.explanations = uniqueById(explanations.map(normalizeExplanation).filter(Boolean)).slice(
+    0,
+    MAX_ITEMS
+  );
   return state;
 }
 

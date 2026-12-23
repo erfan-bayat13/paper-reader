@@ -1,0 +1,49 @@
+/* Small citation card for an in-text reference. */
+
+.pdf-word.is-citation {
+  cursor: pointer;
+  border-bottom: 1px solid rgba(106, 142, 200, 0.55);
+}
+
+.citation-popup {
+  position: fixed;
+  z-index: 24;
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px 14px 11px;
+  background: var(--bg-surface, #f8f9fc);
+  border: 1px solid var(--hairline-strong, #c2c8d8);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(43, 48, 64, 0.14);
+}
+
+.citation-popup[hidden] {
+  display: none;
+}
+
+.citation-popup-kicker {
+  margin: 0 0 4px;
+  color: var(--text-muted, #8b93a8);
+  font-size: 11px;
+}
+
+.citation-popup-title {
+  margin: 0 0 6px;
+  color: var(--text-primary, #2b3040);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.citation-popup-authors,
+.citation-popup-abstract,
+.citation-popup-empty {
+  margin: 0;
+  color: var(--text-secondary, #5d6580);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.citation-popup-abstract {
+  margin-top: 8px;
+  color: var(--text-primary, #2b3040);
+}

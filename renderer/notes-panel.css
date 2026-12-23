@@ -54,6 +54,54 @@
   font-weight: 500;
 }
 
+#notes-panel .notes-panel-activity-heading {
+  margin: 0 0 6px;
+  color: var(--text-secondary, #6f6e69);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#notes-panel .notes-panel-activity {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+#notes-panel .notes-panel-activity-empty {
+  color: var(--text-muted, #9a9892);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#notes-panel .notes-panel-activity-item {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--bg-surface, #f8f9fc);
+}
+
+#notes-panel .notes-panel-activity-kind {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--accent-strong, #5f579e);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#notes-panel .notes-panel-activity-text {
+  margin: 0;
+  color: var(--text-primary, #1c1c1a);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
 #notes-panel .notes-panel-body {
   display: flex;
   flex: 1 1 auto;

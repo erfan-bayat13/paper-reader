@@ -91,6 +91,10 @@
     var heading = doc.createElement('h2');
     heading.className = 'notes-panel-heading';
     heading.textContent = 'Notes';
+
+    var activityHeading = doc.createElement('h3');
+    activityHeading.className = 'notes-panel-activity-heading';
+    activityHeading.textContent = 'Activity';
     header.appendChild(heading);
 
     var exportButton = doc.createElement('button');
@@ -187,6 +191,65 @@
     body.setAttribute('role', 'log');
     body.setAttribute('aria-label', 'Notes thread');
 
+    var highlights = ((snapshot && snapshot.highlights) || []).filter(function (item) {
+      return (item.paperId || 'default') === paperId;
+    });
+    var comments = ((snapshot && snapshot.comments) || []).filter(function (item) {
+      return (item.paperId || 'default') === paperId;
+    });
+    var explanations = ((snapshot && snapshot.explanations) || []).filter(function (item) {
+      return (item.paperId || 'default') === paperId;
+    });
+    var activity = [];
+    highlights.forEach(function (item) {
+      activity.push({
+        kind: 'Highlight',
+        text: item.text,
+        time: item.createdAt,
+      });
+    });
+    comments.forEach(function (item) {
+      activity.push({
+        kind: 'Comment',
+        text: item.body,
+        time: item.createdAt,
+      });
+    });
+    explanations.forEach(function (item) {
+      activity.push({
+        kind: 'Explanation',
+        text: item.answer ? item.source + '\n' + item.answer : item.source,
+        time: item.createdAt,
+      });
+    });
+    activity.sort(function (a, b) {
+      return String(a.time || '').localeCompare(String(b.time || ''));
+    });
+
+    var activityList = doc.createElement('ul');
+    activityList.className = 'notes-panel-activity';
+    activityList.setAttribute('aria-label', 'Activity');
+    if (!activity.length) {
+      var emptyActivity = doc.createElement('li');
+      emptyActivity.className = 'notes-panel-activity-empty';
+      emptyActivity.textContent = 'Highlights, comments, and explanations appear here.';
+      activityList.appendChild(emptyActivity);
+    } else {
+      activity.forEach(function (item) {
+        var row = doc.createElement('li');
+        row.className = 'notes-panel-activity-item';
+        var kind = doc.createElement('span');
+        kind.className = 'notes-panel-activity-kind';
+        kind.textContent = item.kind;
+        var text = doc.createElement('p');
+        text.className = 'notes-panel-activity-text';
+        text.textContent = item.text;
+        row.appendChild(kind);
+        row.appendChild(text);
+        activityList.appendChild(row);
+      });
+    }
+
     if (!notes.length) {
       body.appendChild(renderEmpty(doc, 'No notes yet', 'Notes you write while reading stay in this thread.'));
     } else {
@@ -240,6 +303,8 @@
     clearPanel(panel);
     panel.appendChild(header);
     panel.appendChild(status);
+    panel.appendChild(activityHeading);
+    panel.appendChild(activityList);
     panel.appendChild(body);
     panel.appendChild(composer);
     body.scrollTop = body.scrollHeight;
