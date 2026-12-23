@@ -167,6 +167,26 @@
     log.setAttribute('data-chat-log', '');
     log.setAttribute('aria-live', 'polite');
 
+    var starters = doc.createElement('div');
+    starters.className = 'reader-chat-starters';
+    starters.setAttribute('role', 'group');
+    starters.setAttribute('aria-label', 'Starter questions');
+    [
+      { label: 'Core idea', question: 'What is the core idea of this paper?' },
+      { label: 'Prior work', question: 'How does this paper differ from prior work?' },
+      { label: 'Limitations', question: 'What are the limitations of this paper?' },
+    ].forEach(function (item) {
+      var button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'reader-chat-starter';
+      button.textContent = item.label;
+      button.title = item.question;
+      button.addEventListener('click', function () {
+        ask(item.question);
+      });
+      starters.appendChild(button);
+    });
+
     var composer = doc.createElement('div');
     composer.className = 'reader-chat-composer';
     var question = doc.createElement('input');
@@ -186,6 +206,7 @@
 
     root.appendChild(header);
     root.appendChild(log);
+    root.appendChild(starters);
     root.appendChild(composer);
     root.appendChild(note);
     renderHistory();
