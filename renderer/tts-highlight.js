@@ -48,6 +48,9 @@
     setupReady: false,
     installing: false,
     installError: '',
+    generating: false,
+    preparedKey: '',
+    preparedSource: 'pdf',
     playing: false,
     paused: false,
     activeIndex: -1,
@@ -78,6 +81,63 @@
   function setStatus(text) {
     var node = global.document.querySelector('#reader-tts .tts-status, #pdf-viewer .tts-status');
     if (node) node.textContent = text || '';
+  }
+
+  function setGeneratingUi(active) {
+    var spinner = global.document.getElementById('tts-generate-spinner');
+    var button = global.document.getElementById('tts-generate-audio');
+    if (spinner) spinner.hidden = !active;
+    if (button) button.disabled = Boolean(active) || state.installing;
+    if (active) setStatus('Generating audio');
+  }
+
+  function currentAudioKey() {
+    return [
+      currentProvider(),
+      state.engine || DEFAULT_ENGINE,
+      state.voice || '',
+      String(state.pace),
+      String(state.words.length),
+      state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf',
+    ].join('|');
+  }
+
+  function preparedAudioReady() {
+    return Boolean(
+      state.preparedKey &&
+        state.preparedKey === currentAudioKey() &&
+        state.chunks.length &&
+        state.chunks.every(Boolean) &&
+        state.ranges.length === state.chunks.length
+    );
+  }
+
+  function clearPreparedAudio() {
+    state.preparedKey = '';
+    state.preparedSource = 'pdf';
+    if (!state.playing && !state.paused) {
+      state.chunks = [];
+      state.ranges = [];
+      state.chunkIndex = 0;
+    }
+  }
+
+  function missingLocalVoice() {
+    if (currentProvider() !== 'local') return null;
+    var engine = selectedEngine();
+    if (engine && engine.available === false) return engine;
+    return null;
+  }
+
+  function pointToInstall(engine) {
+    var name = (engine && engine.label) || 'this voice';
+    setStatus('Install ' + name + ' to generate audio.');
+    refreshInstallControls();
+    var installButton = global.document.getElementById('tts-install-voice');
+    if (installButton && !installButton.hidden) {
+      installButton.classList.add('is-needed');
+      if (installButton.focus) installButton.focus();
+    }
   }
 
   function ensureStylesheet(doc) {
@@ -339,6 +399,152 @@
     return null;
   }
 
+  async function synthesizeRange(range) {
+    var tts = api();
+    if (!tts) throw new Error('TTS bridge unavailable');
+    var provider = currentProvider();
+    var payload = speechPayload(rangeText(range), provider);
+    var result = await tts.synthesize(payload);
+    if (!result || result.ok === false) {
+      throw new Error((result && result.error) || 'Could not generate audio');
+    }
+    var buffer = await decodeAudio(result);
+    var sourceWords = result.words || [];
+    if (!sourceWords.length) {
+      var parts = rangeText(range).split(/\s+/).filter(Boolean);
+      var span = parts.length ? buffer.duration / parts.length : buffer.duration;
+      sourceWords = parts.map(function (word, i) {
+        return { text: word, start: i * span, end: (i + 1) * span };
+      });
+      result.timing = result.timing || 'estimated';
+    } else if (sourceWords.every(function (word) { return !Number(word.end); })) {
+      var even = sourceWords.length ? buffer.duration / sourceWords.length : buffer.duration;
+      sourceWords = sourceWords.map(function (word, i) {
+        return { text: word, start: i * even, end: (i + 1) * even };
+      });
+      result.timing = 'estimated';
+    }
+    var timings = sourceWords.map(function (word, i) {
+      return {
+        text: word.text,
+        start: Number(word.start) || 0,
+        end: Number(word.end) || 0,
+        index: range.start + i,
+      };
+    });
+    return { buffer: buffer, timings: timings, result: result, range: range };
+  }
+
+  function playChunk(chunk, speechSource) {
+    state.timings = chunk.timings;
+    state.timingMode = chunk.result.timing || 'phoneme';
+    playBuffer(chunk.buffer, 0);
+    highlightIndex(chunk.range.start);
+    var engineLabel =
+      chunk.result.engine === 'kokoro'
+        ? 'Kokoro'
+        : chunk.result.engine === 'phonon'
+          ? 'Phonon'
+          : chunk.result.engine === 'pocket'
+            ? 'Pocket TTS'
+            : chunk.result.engine;
+    setStatus(
+      engineLabel +
+        (speechSource === 'arxiv' ? ' · arXiv text' : '') +
+        (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
+    );
+  }
+
+  function waitForChunkEnd() {
+    return new Promise(function (resolve) {
+      state.onChunkEnded = function () {
+        state.onChunkEnded = null;
+        resolve();
+      };
+    });
+  }
+
+  async function playFrom(chunkIndex, offsetSeconds) {
+    var playId = state.playId;
+    var token = state.synthesisToken;
+    var ranges = state.ranges;
+    var speechSource = state.preparedSource || 'pdf';
+    var nextChunk = null;
+    for (var i = chunkIndex; i < ranges.length; i++) {
+      var chunk = state.chunks[i];
+      if (!chunk) {
+        if (!state.generating) setGeneratingUi(true);
+        chunk = nextChunk ? await nextChunk : await synthesizeRange(ranges[i]);
+        state.chunks[i] = chunk;
+        if (!state.generating) setGeneratingUi(false);
+      }
+      if (token !== state.synthesisToken || playId !== state.playId) return;
+      if (i + 1 < ranges.length && !state.chunks[i + 1]) {
+        nextChunk = synthesizeRange(ranges[i + 1]);
+      } else {
+        nextChunk = null;
+      }
+      state.chunkIndex = i;
+      playChunk(chunk, speechSource);
+      if (i === chunkIndex && offsetSeconds) {
+        playBuffer(chunk.buffer, offsetSeconds);
+      }
+      await waitForChunkEnd();
+      if (token !== state.synthesisToken || playId !== state.playId) return;
+    }
+    stopPlayback(true);
+    setStatus('Finished');
+  }
+
+  async function preparePaperAudio() {
+    bindWords();
+    if (!state.words.length) {
+      throw new Error('Open a paper first.');
+    }
+    var speechSource = await loadSpeechSource();
+    var ranges = sentenceRanges(0);
+    if (!ranges.length) {
+      throw new Error('No words to read');
+    }
+    state.ranges = ranges;
+    state.chunks = [];
+    state.preparedSource = speechSource;
+    for (var i = 0; i < ranges.length; i++) {
+      state.chunks[i] = await synthesizeRange(ranges[i]);
+    }
+    state.preparedKey = currentAudioKey();
+    return speechSource;
+  }
+
+  async function generateAudio() {
+    if (state.generating || state.installing) return;
+    var missing = missingLocalVoice();
+    if (missing) {
+      pointToInstall(missing);
+      return;
+    }
+    if (!api()) {
+      setStatus('TTS bridge unavailable');
+      return;
+    }
+    stopPlayback(true);
+    state.generating = true;
+    setGeneratingUi(true);
+    refreshVoiceControls();
+    try {
+      await preparePaperAudio();
+      setStatus('Audio ready');
+    } catch (error) {
+      state.preparedKey = '';
+      setStatus(error && error.message ? error.message : 'Could not generate audio');
+    } finally {
+      state.generating = false;
+      setGeneratingUi(false);
+      refreshVoiceControls();
+      if (state.preparedKey) setStatus('Audio ready');
+    }
+  }
+
   async function startReading(fromIndex) {
     var tts = api();
     if (!tts) {
@@ -350,123 +556,36 @@
       setStatus('No words to read');
       return;
     }
-    var speechSource = await loadSpeechSource();
-    var provider = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
-    var engine = selectedEngine();
-    if (provider === 'local' && engine && engine.available === false) {
-      setStatus(engine.reason || 'Selected voice engine is unavailable');
+    var missing = missingLocalVoice();
+    if (missing) {
+      pointToInstall(missing);
       return;
     }
 
     var startIndex = fromIndex || 0;
+    var reuse = preparedAudioReady() && startIndex === 0;
     stopPlayback(false);
     var token = ++state.synthesisToken;
     state.playId += 1;
-    var ranges = sentenceRanges(startIndex);
-    state.ranges = ranges;
-    state.chunks = [];
-    state.chunkIndex = 0;
-    setStatus('Synthesizing with ' + (engine ? engine.label : 'Kokoro') + '…');
     updateButtons();
 
-    async function synthesizeRange(range) {
-      var provider = global.ExternalTts && global.ExternalTts.current ? global.ExternalTts.current().provider : 'local';
-      var payload = speechPayload(rangeText(range), provider);
-      var result = await tts.synthesize(payload);
-      if (!result || result.ok === false) {
-        throw new Error((result && result.error) || 'Synthesis failed');
-      }
-      var buffer = await decodeAudio(result);
-      var sourceWords = result.words || [];
-      if (!sourceWords.length) {
-        var parts = rangeText(range).split(/\s+/).filter(Boolean);
-        var span = parts.length ? buffer.duration / parts.length : buffer.duration;
-        sourceWords = parts.map(function (word, i) {
-          return { text: word, start: i * span, end: (i + 1) * span };
-        });
-        result.timing = result.timing || 'estimated';
-      } else if (sourceWords.every(function (word) { return !Number(word.end); })) {
-        var even = sourceWords.length ? buffer.duration / sourceWords.length : buffer.duration;
-        sourceWords = sourceWords.map(function (word, i) {
-          return { text: word.text, start: i * even, end: (i + 1) * even };
-        });
-        result.timing = 'estimated';
-      }
-      var timings = sourceWords.map(function (word, i) {
-        return {
-          text: word.text,
-          start: Number(word.start) || 0,
-          end: Number(word.end) || 0,
-          index: range.start + i,
-        };
-      });
-      return { buffer: buffer, timings: timings, result: result, range: range };
-    }
-
-    function playChunk(chunk) {
-      state.timings = chunk.timings;
-      state.timingMode = chunk.result.timing || 'phoneme';
-      playBuffer(chunk.buffer, 0);
-      highlightIndex(chunk.range.start);
-      var engineLabel =
-        chunk.result.engine === 'kokoro'
-          ? 'Kokoro'
-          : chunk.result.engine === 'phonon'
-            ? 'Phonon'
-            : chunk.result.engine === 'pocket'
-              ? 'Pocket TTS'
-              : chunk.result.engine;
-      setStatus(
-        engineLabel +
-          (speechSource === 'arxiv' ? ' · arXiv text' : '') +
-          (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
-      );
-    }
-
-    function waitForChunkEnd() {
-      return new Promise(function (resolve) {
-        state.onChunkEnded = function () {
-          state.onChunkEnded = null;
-          resolve();
-        };
-      });
-    }
-
-    async function playFrom(chunkIndex, offsetSeconds) {
-      var playId = state.playId;
-      var nextChunk = null;
-      for (var i = chunkIndex; i < ranges.length; i++) {
-        var chunk = state.chunks[i];
-        if (!chunk) {
-          chunk = nextChunk ? await nextChunk : await synthesizeRange(ranges[i]);
-          state.chunks[i] = chunk;
-        }
-        if (token !== state.synthesisToken || playId !== state.playId) return;
-        if (i + 1 < ranges.length && !state.chunks[i + 1]) {
-          nextChunk = synthesizeRange(ranges[i + 1]);
-        } else {
-          nextChunk = null;
-        }
-        state.chunkIndex = i;
-        playChunk(chunk);
-        if (i === chunkIndex && offsetSeconds) {
-          playBuffer(chunk.buffer, offsetSeconds);
-        }
-        await waitForChunkEnd();
-        if (token !== state.synthesisToken || playId !== state.playId) return;
-      }
-      stopPlayback(true);
-      setStatus('Finished');
-    }
-
-    state.playFrom = playFrom;
-
     try {
+      if (!reuse) {
+        setGeneratingUi(true);
+        var speechSource = await loadSpeechSource();
+        state.preparedSource = speechSource;
+        state.ranges = sentenceRanges(startIndex);
+        state.chunks = [];
+        state.chunkIndex = 0;
+        state.preparedKey = '';
+      }
+      state.playFrom = playFrom;
       await playFrom(0, 0);
     } catch (error) {
       if (token !== state.synthesisToken) return;
       stopPlayback(true);
-      setStatus(error && error.message ? error.message : 'Synthesis failed');
+      setGeneratingUi(false);
+      setStatus(error && error.message ? error.message : 'Could not generate audio');
     }
   }
 
@@ -544,6 +663,7 @@
   }
 
   function togglePlay() {
+    if (state.generating) return;
     if (state.playing && !state.paused) pauseReading();
     else if (state.paused) resumeReading();
     else startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
@@ -728,7 +848,10 @@
       var label = engine && engine.label ? engine.label : 'voice';
       installButton.textContent = state.installing && installButton.dataset.busy === '1' ? 'Installing…' : 'Install';
       installButton.setAttribute('aria-label', 'Install ' + label);
+      if (!missing) installButton.classList.remove('is-needed');
     }
+    var generateButton = global.document.getElementById('tts-generate-audio');
+    if (generateButton) generateButton.disabled = state.generating || state.installing;
   }
 
   function applySpeechStatus(status) {
@@ -822,6 +945,7 @@
       button.textContent = choice.label;
       button.addEventListener('click', function () {
         stopPlayback(true);
+        clearPreparedAudio();
         applyVoiceChoice(choice.id);
         var stored = readPrefs();
         var nextVoice = stored.voices && stored.voices['local:' + choice.engine];
@@ -877,6 +1001,7 @@
     speaker.setAttribute('aria-label', 'Speaker or voice');
     speaker.addEventListener('change', function () {
       state.voice = speaker.value;
+      clearPreparedAudio();
       writePrefs();
     });
     speakerRow.appendChild(speakerCaption);
@@ -901,6 +1026,7 @@
       readout.textContent = Number(value).toFixed(2) + 'x';
       input.addEventListener('input', function () {
         onInput(Number(input.value));
+        if (id === 'tts-pace') clearPreparedAudio();
         readout.textContent = Number(input.value).toFixed(2) + 'x';
         writePrefs();
       });
@@ -917,15 +1043,37 @@
       state.speed = value;
     });
 
+    var generateRow = doc.createElement('div');
+    generateRow.className = 'tts-generate-row';
+    var generateButton = doc.createElement('button');
+    generateButton.type = 'button';
+    generateButton.id = 'tts-generate-audio';
+    generateButton.className = 'tts-generate-button tts-primary';
+    generateButton.textContent = 'Generate audio';
+    generateButton.addEventListener('click', function () {
+      generateAudio();
+    });
+    generateRow.appendChild(generateButton);
+
+    var statusRow = doc.createElement('div');
+    statusRow.className = 'tts-status-row';
+    var spinner = doc.createElement('span');
+    spinner.id = 'tts-generate-spinner';
+    spinner.className = 'tts-spinner';
+    spinner.hidden = true;
+    spinner.setAttribute('aria-hidden', 'true');
     var status = doc.createElement('div');
     status.className = 'tts-status';
     status.textContent = 'Ready';
+    statusRow.appendChild(spinner);
+    statusRow.appendChild(status);
 
     bar.appendChild(voiceBlock);
     bar.appendChild(speakerRow);
     bar.appendChild(paceRow);
     bar.appendChild(speedRow);
-    bar.appendChild(status);
+    bar.appendChild(generateRow);
+    bar.appendChild(statusRow);
     return bar;
   }
 
@@ -961,9 +1109,13 @@
     state.boundCount = nodes.length;
     if (nodes.length && !state.playing && state.activeIndex < 0) {
       var engine = selectedEngine();
-      if (state.installing) return;
+      if (state.installing || state.generating) return;
       if (state.installError) {
         setStatus(state.installError);
+        return;
+      }
+      if (state.preparedKey) {
+        setStatus('Audio ready');
         return;
       }
       if (currentProvider() === 'local' && engine && engine.available === false) {
@@ -1069,6 +1221,7 @@
       viewer.dataset.ttsMounted = '1';
       restorePrefs();
       global.document.addEventListener('paper-reader:tts-provider', function () {
+        clearPreparedAudio();
         restorePrefs();
         refreshVoiceControls();
       });

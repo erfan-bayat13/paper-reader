@@ -111,6 +111,47 @@
   overflow-wrap: anywhere;
 }
 
+#reader-tts .tts-generate-row {
+  display: flex;
+}
+
+#reader-tts .tts-generate-button {
+  width: 100%;
+}
+
+#reader-tts .tts-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+
+#reader-tts .tts-spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px solid var(--hairline, #d5dae6);
+  border-top-color: var(--accent, #7b71c4);
+  border-radius: 50%;
+  animation: tts-spin 0.7s linear infinite;
+}
+
+#reader-tts .tts-spinner[hidden] {
+  display: none;
+}
+
+#reader-tts .tts-install-button.is-needed {
+  border-color: var(--accent, #7b71c4);
+  color: var(--accent-strong, #5f579e);
+  background: var(--accent-soft, #eae6f6);
+}
+
+@keyframes tts-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 #reader-tts .tts-actions {
   display: flex;
   gap: 8px;
