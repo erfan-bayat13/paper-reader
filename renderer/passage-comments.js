@@ -117,9 +117,11 @@
 
   function showToolbar() {
     var selected = global.PdfViewer && global.PdfViewer.getSelection && global.PdfViewer.getSelection();
+    var native = doc().getSelection && doc().getSelection();
+    var nativeText = native && !native.isCollapsed ? String(native.toString() || '').trim() : '';
     var toolbar = doc().getElementById(TOOLBAR_ID);
     if (!toolbar) return;
-    if (!selected) {
+    if (!selected && !nativeText) {
       toolbar.hidden = true;
       return;
     }
