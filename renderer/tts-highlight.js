@@ -45,6 +45,9 @@
     pace: 1,
     speed: 1,
     engines: [],
+    setupReady: false,
+    installing: false,
+    installError: '',
     playing: false,
     paused: false,
     activeIndex: -1,
@@ -702,6 +705,99 @@
     if (paceValue) paceValue.textContent = Number(state.pace).toFixed(2) + 'x';
     if (speed) speed.value = String(state.speed);
     if (speedValue) speedValue.textContent = Number(state.speed).toFixed(2) + 'x';
+    refreshInstallControls();
+  }
+
+  function refreshInstallControls() {
+    var setupButton = global.document.getElementById('tts-setup-speech');
+    var installButton = global.document.getElementById('tts-install-voice');
+    var installRow = global.document.getElementById('tts-install-row');
+    var provider = currentProvider();
+    var engine = selectedEngine();
+    var local = provider === 'local';
+    var missing = Boolean(engine && engine.available === false);
+    if (installRow) installRow.hidden = !local || (state.setupReady && !missing && !state.installing && !state.installError);
+    if (setupButton) {
+      setupButton.hidden = !local || state.setupReady;
+      setupButton.disabled = state.installing;
+      setupButton.textContent = state.installing && setupButton.dataset.busy === '1' ? 'Setting up…' : 'Set up speech';
+    }
+    if (installButton) {
+      installButton.hidden = !local || !missing;
+      installButton.disabled = state.installing;
+      var label = engine && engine.label ? engine.label : 'voice';
+      installButton.textContent = state.installing && installButton.dataset.busy === '1' ? 'Installing…' : 'Install';
+      installButton.setAttribute('aria-label', 'Install ' + label);
+    }
+  }
+
+  function applySpeechStatus(status) {
+    state.engines = (status && status.engines) || [];
+    state.setupReady = Boolean(status && status.setupReady);
+    if (!readPrefs().engine) applyVoiceChoice((status && status.defaultEngine) || DEFAULT_ENGINE);
+    restorePrefs();
+    refreshVoiceControls();
+    var engine = selectedEngine();
+    if (state.installError) {
+      setStatus(state.installError);
+    } else if (engine && engine.available === false) {
+      setStatus(engine.reason || 'Kokoro unavailable');
+    }
+  }
+
+  async function runSpeechInstall(kind) {
+    var tts = api();
+    if (!tts) {
+      state.installError = 'TTS bridge unavailable';
+      setStatus(state.installError);
+      refreshInstallControls();
+      return;
+    }
+    var engine = selectedEngine();
+    var engineId = kind === 'setup' ? 'kokoro' : (engine && engine.id) || state.engine;
+    state.installing = true;
+    state.installError = '';
+    if (kind === 'setup') {
+      var setupButton = global.document.getElementById('tts-setup-speech');
+      if (setupButton) setupButton.dataset.busy = '1';
+    } else {
+      var installButton = global.document.getElementById('tts-install-voice');
+      if (installButton) installButton.dataset.busy = '1';
+    }
+    refreshInstallControls();
+    setStatus(kind === 'setup' ? 'Setting up local speech…' : 'Installing ' + ((engine && engine.label) || 'voice') + '…');
+    try {
+      var result = kind === 'setup' ? await tts.setup() : await tts.install(engineId);
+      if (!result || result.ok === false) {
+        throw new Error((result && result.error) || (kind === 'setup' ? 'Speech setup failed' : 'Voice install failed'));
+      }
+      state.installError = '';
+      applySpeechStatus(result);
+      var ready = selectedEngine();
+      if (ready && ready.available) {
+        setStatus((ready.label || 'Voice') + ' is ready');
+      } else if (kind === 'setup' && result.setupReady) {
+        setStatus('Local speech is ready');
+      }
+    } catch (error) {
+      state.installError = (error && error.message) || (kind === 'setup' ? 'Speech setup failed' : 'Voice install failed');
+      setStatus(state.installError);
+      try {
+        var status = await tts.status();
+        state.engines = (status && status.engines) || state.engines;
+        state.setupReady = Boolean(status && status.setupReady);
+      } catch (_statusError) {
+        /* keep the failure message */
+      }
+    } finally {
+      state.installing = false;
+      var setupDone = global.document.getElementById('tts-setup-speech');
+      var installDone = global.document.getElementById('tts-install-voice');
+      if (setupDone) setupDone.dataset.busy = '';
+      if (installDone) installDone.dataset.busy = '';
+      refreshVoiceControls();
+      if (state.installError) setStatus(state.installError);
+    }
   }
 
   function buildToolbar(doc) {
@@ -725,18 +821,52 @@
       button.setAttribute('data-voice-choice', choice.id);
       button.textContent = choice.label;
       button.addEventListener('click', function () {
+        stopPlayback(true);
         applyVoiceChoice(choice.id);
         var stored = readPrefs();
         var nextVoice = stored.voices && stored.voices['local:' + choice.engine];
         state.voice = nextVoice || choice.voice;
+        state.installError = '';
         writePrefs();
         refreshVoiceControls();
+        var engine = selectedEngine();
+        if (engine && engine.available === false) {
+          setStatus(engine.reason || engine.label + ' is not installed');
+        } else {
+          setStatus('Ready');
+        }
       });
       voiceChoices.appendChild(button);
     });
     voiceBlock.appendChild(voiceCaption);
     voiceBlock.appendChild(voiceChoices);
     voiceBlock.id = 'tts-local-voices';
+
+    var installRow = doc.createElement('div');
+    installRow.id = 'tts-install-row';
+    installRow.className = 'tts-install-row';
+
+    var setupButton = doc.createElement('button');
+    setupButton.type = 'button';
+    setupButton.id = 'tts-setup-speech';
+    setupButton.className = 'tts-install-button';
+    setupButton.textContent = 'Set up speech';
+    setupButton.addEventListener('click', function () {
+      runSpeechInstall('setup');
+    });
+
+    var installButton = doc.createElement('button');
+    installButton.type = 'button';
+    installButton.id = 'tts-install-voice';
+    installButton.className = 'tts-install-button tts-primary';
+    installButton.textContent = 'Install';
+    installButton.addEventListener('click', function () {
+      runSpeechInstall('install');
+    });
+
+    installRow.appendChild(setupButton);
+    installRow.appendChild(installButton);
+    voiceBlock.appendChild(installRow);
 
     var speakerRow = doc.createElement('label');
     speakerRow.className = 'tts-setting-row';
@@ -830,6 +960,16 @@
     });
     state.boundCount = nodes.length;
     if (nodes.length && !state.playing && state.activeIndex < 0) {
+      var engine = selectedEngine();
+      if (state.installing) return;
+      if (state.installError) {
+        setStatus(state.installError);
+        return;
+      }
+      if (currentProvider() === 'local' && engine && engine.available === false) {
+        setStatus(engine.reason || 'Selected voice is not installed');
+        return;
+      }
       setStatus('Ready');
     }
   }
@@ -913,14 +1053,7 @@
     }
     try {
       var status = await tts.status();
-      state.engines = (status && status.engines) || [];
-      if (!readPrefs().engine) applyVoiceChoice((status && status.defaultEngine) || DEFAULT_ENGINE);
-      restorePrefs();
-      refreshVoiceControls();
-      var engine = selectedEngine();
-      if (engine && engine.available === false) {
-        setStatus(engine.reason || 'Kokoro unavailable');
-      }
+      applySpeechStatus(status);
     } catch (error) {
       setStatus(error && error.message ? error.message : 'TTS status failed');
     }
@@ -939,6 +1072,12 @@
         restorePrefs();
         refreshVoiceControls();
       });
+      if (api() && typeof api().onInstallProgress === 'function') {
+        api().onInstallProgress(function (progress) {
+          if (!state.installing) return;
+          if (progress && progress.message) setStatus(progress.message);
+        });
+      }
       var observer = new MutationObserver(function () {
         syncViewer();
       });
