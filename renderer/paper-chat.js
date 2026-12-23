@@ -158,7 +158,6 @@
         }
       })
       .catch(function (error) {
-        history.pop();
         renderHistory();
         if (field && preset == null) field.value = question;
         setNote(error && error.message ? error.message : 'Chat failed', true);

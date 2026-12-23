@@ -124,14 +124,29 @@
     syncSwatchState(ui.palette);
     var clear = ui.palette && ui.palette.querySelector('.highlight-clear');
     if (clear) clear.hidden = !state.editingId;
-    var explain = ui.palette && ui.palette.querySelector('.highlight-explain');
-    if (explain) explain.hidden = Boolean(state.editingId);
-    var latex = ui.palette && ui.palette.querySelector('.highlight-latex');
-    if (latex) latex.hidden = Boolean(state.editingId);
+  }
+
+  function selectedText() {
+    var selection = global.getSelection && global.getSelection();
+    var text = selection ? String(selection.toString() || '').replace(/\s+/g, ' ').trim() : '';
+    if (text) return text;
+    var selected =
+      global.PdfViewer && global.PdfViewer.getSelection ? global.PdfViewer.getSelection() : null;
+    return selected && selected.text ? selected.text : '';
+  }
+
+  function formulaSlice(text) {
+    var source = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!source) return '';
+    if (source.length <= 180 && /[=+\-−∑∫√^_]|\\[a-zA-Z]+/.test(source)) return source;
+    var match = source.match(/[A-Za-z][A-Za-z0-9]*\s*\([^)]{0,40}\)\s*=\s*[^.]{3,120}/);
+    if (match) return match[0].trim();
+    match = source.match(/[^=]{0,40}=\s*[^.]{3,120}/);
+    return match ? match[0].trim() : source;
   }
 
   function toLatex(text) {
-    var source = String(text || '').replace(/\s+/g, ' ').trim();
+    var source = formulaSlice(text);
     if (!source) return '';
     var map = {
       '−': '-',
@@ -179,6 +194,40 @@
       return out;
     }
     return '$' + out + '$';
+  }
+
+  function copyLatexFromSelection() {
+    var converted = toLatex(selectedText());
+    if (!converted) {
+      setStatus('Select a formula to copy LaTeX.');
+      return Promise.resolve('');
+    }
+    var clipboard = global.navigator && global.navigator.clipboard;
+    if (!clipboard || !clipboard.writeText) {
+      setStatus('Could not copy LaTeX.');
+      return Promise.resolve('');
+    }
+    return clipboard.writeText(converted).then(
+      function () {
+        setStatus('Copied formula as LaTeX.');
+        return converted;
+      },
+      function () {
+        setStatus('Could not copy LaTeX.');
+        return '';
+      }
+    );
+  }
+
+  function explainSelection() {
+    var text = selectedText();
+    hidePalette();
+    if (text && global.PaperChat && typeof global.PaperChat.ask === 'function') {
+      global.PaperChat.ask('Explain this passage:\n\n' + text, {
+        explanation: true,
+        source: text,
+      });
+    }
   }
 
   function markSelection(color) {
@@ -346,68 +395,6 @@
     palette.setAttribute('aria-label', 'Choose highlight color');
     palette.appendChild(buildColorGroup());
 
-    var explain = doc().createElement('button');
-    explain.type = 'button';
-    explain.className = 'highlight-explain';
-    explain.textContent = 'Explain';
-    explain.addEventListener('mousedown', function (event) {
-      event.preventDefault();
-    });
-    explain.addEventListener('click', function () {
-      var selected =
-        global.PdfViewer && global.PdfViewer.getSelection ? global.PdfViewer.getSelection() : null;
-      var text = selected && selected.text ? selected.text : '';
-      if (!text) {
-        var range = currentSelection();
-        text = range ? range.toString().replace(/\s+/g, ' ').trim() : '';
-      }
-      hidePalette();
-      if (text && global.PaperChat && typeof global.PaperChat.ask === 'function') {
-        global.PaperChat.ask('Explain this passage:\n\n' + text, {
-          explanation: true,
-          source: text,
-        });
-      }
-    });
-    palette.appendChild(explain);
-
-    var latex = doc().createElement('button');
-    latex.type = 'button';
-    latex.className = 'highlight-latex';
-    latex.textContent = 'Copy LaTeX';
-    latex.addEventListener('mousedown', function (event) {
-      event.preventDefault();
-    });
-    latex.addEventListener('click', function () {
-      var selected =
-        global.PdfViewer && global.PdfViewer.getSelection ? global.PdfViewer.getSelection() : null;
-      var text = selected && selected.text ? selected.text : '';
-      if (!text) {
-        var range = currentSelection();
-        text = range ? range.toString().replace(/\s+/g, ' ').trim() : '';
-      }
-      var converted = toLatex(text);
-      hidePalette();
-      if (!converted) {
-        setStatus('Select a formula to copy LaTeX.');
-        return;
-      }
-      var clipboard = global.navigator && global.navigator.clipboard;
-      if (clipboard && clipboard.writeText) {
-        clipboard.writeText(converted).then(
-          function () {
-            setStatus('Copied formula as LaTeX.');
-          },
-          function () {
-            setStatus('Could not copy LaTeX.');
-          }
-        );
-      } else {
-        setStatus('Could not copy LaTeX.');
-      }
-    });
-    palette.appendChild(latex);
-
     var clear = doc().createElement('button');
     clear.type = 'button';
     clear.className = 'highlight-clear';
@@ -493,6 +480,10 @@
       return state.color;
     },
     resolveColor: normalizeColor,
+    selectedText: selectedText,
+    toLatex: toLatex,
+    copyLatexFromSelection: copyLatexFromSelection,
+    explainSelection: explainSelection,
   };
 
   global.PaperHighlights = api;

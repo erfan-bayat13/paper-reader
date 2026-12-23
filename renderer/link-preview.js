@@ -142,6 +142,7 @@
     global.clearTimeout(hoverTimer);
     global.clearTimeout(hideTimer);
     hoverTimer = global.setTimeout(function () {
+      if (global.CitationCard && global.CitationCard.hide) global.CitationCard.hide();
       if (kind === 'url') showUrl(link);
       else if (kind === 'dest') showSection(link);
     }, 220);
