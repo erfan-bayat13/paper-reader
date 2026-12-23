@@ -63,7 +63,11 @@
       key.hidden = !(spec && (spec.keyRequired || spec.id === 'custom'));
       key.type = 'password';
       key.value = '';
-      key.placeholder = slot.hasKey ? 'Key saved on this computer' : 'API key';
+      key.placeholder = slot.hasKey
+        ? 'Key saved on this computer'
+        : spec && spec.id === 'gradium'
+          ? 'Gradium API key'
+          : 'API key';
     }
     if (endpoint) {
       endpoint.hidden = !(spec && spec.endpointRequired);

@@ -48,13 +48,66 @@ const ELEVENLABS_VOICES = [
   },
 ];
 
+const GRADIUM_VOICES = [
+  { id: 'gradium-marlowe', name: 'Marlowe', backend: 'gradium', voiceId: 'Bla6SbVMczYnOhfK' },
+  { id: 'gradium-warren', name: 'Warren', backend: 'gradium', voiceId: '2rvLkgYrTjtRKncj' },
+  { id: 'gradium-sydney', name: 'Sydney', backend: 'gradium', voiceId: 'jtEKaLYNn6iif5PR' },
+  { id: 'gradium-john', name: 'John', backend: 'gradium', voiceId: 'KWJiFWu2O9nMPYcR' },
+  { id: 'gradium-lydia', name: 'Lydia', backend: 'gradium', voiceId: 'So1JQqkLvBzUhTIP' },
+  { id: 'gradium-jasper', name: 'Jasper', backend: 'gradium', voiceId: 'A255XGZGUmCRQF3X' },
+];
+
+const OPENAI_VOICES = [
+  'alloy',
+  'ash',
+  'coral',
+  'echo',
+  'fable',
+  'onyx',
+  'nova',
+  'sage',
+  'shimmer',
+].map((name) => ({
+  id: 'openai-' + name,
+  name: name,
+  backend: 'openai',
+  voice: name,
+}));
+
+const POCKET_VOICES = [
+  'alba',
+  'anna',
+  'azelma',
+  'bill_boerst',
+  'caro_davy',
+  'charles',
+  'cosette',
+  'eponine',
+  'eve',
+  'fantine',
+  'george',
+  'jane',
+  'jean',
+  'javert',
+  'marius',
+  'mary',
+  'michael',
+  'paul',
+  'peter_yearsley',
+  'stuart_bell',
+  'vera',
+];
+
+const KOKORO_FALLBACK_VOICES = ['af_heart', 'af_bella', 'af_nicole', 'am_adam', 'am_michael', 'bf_emma', 'bm_george'];
+
 const BACKENDS = [
   { id: 'local', name: 'Local', optional: false },
   { id: 'elevenlabs', name: 'ElevenLabs', optional: true },
+  { id: 'gradium', name: 'Gradium', optional: true },
 ];
 
 function allVoices() {
-  return LOCAL_VOICES.concat(ELEVENLABS_VOICES);
+  return LOCAL_VOICES.concat(ELEVENLABS_VOICES, GRADIUM_VOICES, OPENAI_VOICES);
 }
 
 function listVoices(backendId) {
@@ -82,6 +135,10 @@ module.exports = {
   BACKENDS,
   LOCAL_VOICES,
   ELEVENLABS_VOICES,
+  GRADIUM_VOICES,
+  OPENAI_VOICES,
+  POCKET_VOICES,
+  KOKORO_FALLBACK_VOICES,
   listVoices,
   getVoice,
   defaultVoiceId,

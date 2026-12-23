@@ -10,9 +10,10 @@ const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
+const gradium = require('./tts/gradium');
 const externalTts = require('./tts/external');
 const { FILE_NAME: SECRETS_FILE, createSecretStore } = require('./lib/local-secrets');
-const { estimateWordTimings, timingsFromAlignment } = require('./lib/word-timings');
+const { estimateWordTimings, timingsFromAlignment, timingsFromWordSegments } = require('./lib/word-timings');
 const { askPaper } = require('./lib/paper-chat');
 const { catalog } = require('./lib/providers');
 const { resolvePython, resolveModelsDir, resolveTtsWorker } = require('./lib/python-path');
@@ -99,7 +100,8 @@ async function synthesizeExternal(body) {
       text: text,
       apiKey: apiKey,
       baseUrl: slot.endpoint || elevenlabs.DEFAULT_BASE_URL,
-      voiceId: body.voiceId || elevenlabs.DEFAULT_VOICE_ID,
+      voiceId: body.voiceId || slot.voice || elevenlabs.DEFAULT_VOICE_ID,
+      speed: body.pace != null ? body.pace : body.speed,
     });
     const aligned = timingsFromAlignment(text, result.alignment);
     return audioPayload(
@@ -110,12 +112,31 @@ async function synthesizeExternal(body) {
       aligned.length ? aligned : estimateWordTimings(text, 0)
     );
   }
+  if (provider === 'gradium') {
+    const apiKey = slot.key || gradium.readApiKey();
+    const result = await gradium.synthesizeSpeech({
+      text: text,
+      apiKey: apiKey,
+      baseUrl: slot.endpoint || gradium.DEFAULT_BASE_URL,
+      voiceId: body.voiceId || slot.voice || gradium.DEFAULT_VOICE_ID,
+      pace: body.pace != null ? body.pace : body.speed,
+    });
+    const aligned = timingsFromWordSegments(text, result.words);
+    return audioPayload(
+      result,
+      text,
+      'gradium',
+      aligned.length ? 'native' : 'estimated',
+      aligned.length ? aligned : estimateWordTimings(text, result.duration || 0)
+    );
+  }
   if (provider === 'openai') {
     const result = await externalTts.synthesizeOpenAiSpeech({
       text: text,
       apiKey: slot.key,
       url: slot.endpoint,
       voice: body.voice || slot.voice || secrets.tts.customVoice || 'alloy',
+      speed: body.pace != null ? body.pace : body.speed,
     });
     return audioPayload(result, text, 'openai', 'estimated', estimateWordTimings(text, 0));
   }
@@ -125,6 +146,7 @@ async function synthesizeExternal(body) {
       url: slot.endpoint,
       apiKey: slot.key,
       voice: body.voice || slot.voice || secrets.tts.customVoice,
+      speed: body.pace != null ? body.pace : body.speed,
     });
     const words = Array.isArray(result.words) && result.words.length ? result.words : estimateWordTimings(text, 0);
     return audioPayload(result, text, 'custom', result.words && result.words.length ? 'native' : 'estimated', words);
@@ -497,6 +519,9 @@ ipcMain.handle('tts:catalog', () => {
     backends: voices.BACKENDS,
     voices: voices.listVoices(),
     elevenLabsConfigured: elevenlabs.isConfigured(),
+    gradiumConfigured: gradium.isConfigured(),
+    pocketVoices: voices.POCKET_VOICES,
+    kokoroVoices: voices.KOKORO_FALLBACK_VOICES,
   };
 });
 
@@ -741,6 +766,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
       const result = await elevenlabs.synthesizeSpeech({
         text: body.text,
         voiceId: selected.voiceId,
+        speed: body.pace != null ? body.pace : body.speed,
       });
       return {
         mimeType: result.mimeType,

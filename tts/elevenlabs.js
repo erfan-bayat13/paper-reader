@@ -6,6 +6,18 @@ const DEFAULT_OUTPUT_FORMAT = 'mp3_44100_128';
 const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
 const MAX_TEXT_LENGTH = 4000;
 
+function clampSpeed(value) {
+  const speed = Number(value);
+  if (!Number.isFinite(speed)) return 1;
+  return Math.max(0.7, Math.min(1.2, speed));
+}
+
+function voiceSettings(options) {
+  const opts = options || {};
+  if (opts.speed == null && opts.pace == null) return undefined;
+  return { speed: clampSpeed(opts.pace != null ? opts.pace : opts.speed) };
+}
+
 function readApiKey(env) {
   const source = env || process.env;
   const raw = source.ELEVENLABS_API_KEY || source.XI_API_KEY || '';
@@ -68,10 +80,15 @@ async function synthesizeSpeech(options) {
       'Content-Type': 'application/json',
       Accept: 'audio/mpeg',
     },
-    body: JSON.stringify({
-      text: text,
-      model_id: modelId,
-    }),
+    body: JSON.stringify(
+      Object.assign(
+        {
+          text: text,
+          model_id: modelId,
+        },
+        voiceSettings(opts) ? { voice_settings: voiceSettings(opts) } : {}
+      )
+    ),
   });
 
   if (!response || !response.ok) {
@@ -139,10 +156,15 @@ async function synthesizeSpeechWithTimestamps(options) {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({
-      text: text,
-      model_id: modelId,
-    }),
+    body: JSON.stringify(
+      Object.assign(
+        {
+          text: text,
+          model_id: modelId,
+        },
+        voiceSettings(opts) ? { voice_settings: voiceSettings(opts) } : {}
+      )
+    ),
   });
 
   if (!response || !response.ok) {
@@ -169,6 +191,8 @@ module.exports = {
   MAX_TEXT_LENGTH,
   readApiKey,
   isConfigured,
+  clampSpeed,
+  voiceSettings,
   synthesizeSpeech,
   synthesizeSpeechWithTimestamps,
 };

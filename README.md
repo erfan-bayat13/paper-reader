@@ -10,7 +10,7 @@ npm run tts:setup
 npm start
 ```
 
-`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader.
+`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
 
 ## Desktop build
 
@@ -34,8 +34,9 @@ A Mac build has to run on a Mac, and a Windows build is meant to run on Windows.
 - Paste an arXiv link or id to open the PDF. arXiv HTML is used only as cleaner read-aloud text and is never shown.
 - Choose PDF text or arXiv text for speech.
 - Play or pause with the round control at the bottom of the page. Skip back or forward 15 seconds from the same bar.
-- Kokoro highlights each word from phoneme timings. ElevenLabs can do the same when its timestamp response is available. OpenAI speech and a custom speech URL usually cannot return word timings, so those highlights are estimated.
-- The speech panel can stay on local voices or use ElevenLabs, OpenAI, or a custom speech endpoint. Keys and endpoints live in Settings.
+- The right sidebar holds compact read-aloud settings: speaker or voice, pace when the engine can change speaking rate, and playback speed. Those choices stay after reload and apply to the next playback.
+- Kokoro highlights each word from phoneme timings. ElevenLabs and Gradium can do the same when their timestamp responses are available. OpenAI speech and a custom speech URL usually cannot return word timings, so those highlights are estimated.
+- The speech panel can stay on local voices or use ElevenLabs, Gradium, OpenAI, or a custom speech endpoint. Keys and endpoints live in Settings.
 - Ask the paper in the conversation thread. Chat can use OpenAI, Anthropic, a local model, or a custom endpoint. Keys and endpoints live in Settings.
 
 ## Later, out of scope

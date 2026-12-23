@@ -5,6 +5,7 @@
   var PROVIDERS = [
     { id: 'local', label: 'Local' },
     { id: 'elevenlabs', label: 'ElevenLabs' },
+    { id: 'gradium', label: 'Gradium' },
     { id: 'openai', label: 'OpenAI' },
     { id: 'custom', label: 'Custom' },
   ];
@@ -12,6 +13,7 @@
   var status = {
     provider: 'local',
     elevenlabsConfigured: false,
+    gradiumConfigured: false,
     openaiConfigured: false,
     customConfigured: false,
     customUrl: '',
@@ -36,7 +38,7 @@
   function providerReady() {
     if (status.provider === 'local') return true;
     var slot = status.providers && status.providers[status.provider];
-    if (status.provider === 'elevenlabs' || status.provider === 'openai') {
+    if (status.provider === 'elevenlabs' || status.provider === 'gradium' || status.provider === 'openai') {
       return Boolean(slot && slot.hasKey) || Boolean(status[status.provider + 'Configured']);
     }
     return Boolean(slot && slot.endpoint) || Boolean(status.customConfigured);
@@ -72,6 +74,7 @@
   function applyStatus(next) {
     status = (next && next.tts) || status;
     render();
+    global.document.dispatchEvent(new CustomEvent('paper-reader:tts-provider', { detail: status }));
   }
 
   function mount() {

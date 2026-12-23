@@ -79,6 +79,7 @@ def list_engines() -> list[dict]:
             "available": kokoro_ready,
             "default": True,
             "timing": "phoneme",
+            "pace": True,
             "voices": [],
             "reason": None if kokoro_ready else "Kokoro model files are not installed",
         },
@@ -89,6 +90,7 @@ def list_engines() -> list[dict]:
             "default": False,
             "timing": "estimated",
             "voices": ["default"],
+            "pace": False,
             "reason": None
             if _optional_import("ptts") is not None
             else "Phonon (ptts) is not installed",
@@ -100,7 +102,23 @@ def list_engines() -> list[dict]:
             or _optional_import("pocket_tts") is not None,
             "default": False,
             "timing": "native-or-estimated",
-            "voices": ["alba"],
+            "voices": [
+                "alba",
+                "anna",
+                "azelma",
+                "charles",
+                "eve",
+                "fantine",
+                "george",
+                "jane",
+                "jean",
+                "marius",
+                "mary",
+                "michael",
+                "paul",
+                "vera",
+            ],
+            "pace": False,
             "reason": None
             if (
                 _optional_import("pocket_tts_timestamped") is not None
@@ -118,9 +136,15 @@ def list_engines() -> list[dict]:
     return engines
 
 
+def _clamp_kokoro_speed(speed: float) -> float:
+    value = float(speed or 1.0)
+    return max(0.5, min(2.0, value))
+
+
 def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
     kokoro = _load_kokoro()
     voice = voice or DEFAULT_VOICE
+    speed = _clamp_kokoro_speed(speed)
     samples, sample_rate, timings = kokoro.create_timed(
         text, voice=voice, speed=speed, lang="en-us"
     )
