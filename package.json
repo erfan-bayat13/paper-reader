@@ -3,7 +3,7 @@
   "productName": "Paper Reader",
   "version": "0.1.0",
   "private": true,
-  "description": "Academic paper reader",
+  "description": "Desktop reader for academic PDFs",
   "main": "main.js",
   "scripts": {
     "start": "npm run core:build && electron .",
