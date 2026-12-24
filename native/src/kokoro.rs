@@ -280,11 +280,23 @@ fn model_path(models_dir: &Path) -> PathBuf {
     models_dir.join("kokoro-v1.0.onnx")
 }
 
+fn site_package_roots(app_root: &Path) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let bundled = app_root.join("kokoro-runtime");
+    if bundled.is_dir() {
+        roots.push(bundled);
+    }
+    if let Ok(entries) = std::fs::read_dir(app_root.join(".venv/lib")) {
+        for entry in entries.flatten() {
+            roots.push(entry.path().join("site-packages"));
+        }
+    }
+    roots
+}
+
 fn find_site_file(app_root: &Path, relative: &str) -> Option<PathBuf> {
-    let lib = app_root.join(".venv/lib");
-    let entries = std::fs::read_dir(&lib).ok()?;
-    for entry in entries.flatten() {
-        let candidate = entry.path().join("site-packages").join(relative);
+    for root in site_package_roots(app_root) {
+        let candidate = root.join(relative);
         if candidate.exists() {
             return Some(candidate);
         }

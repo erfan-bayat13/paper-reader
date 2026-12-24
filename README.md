@@ -4,7 +4,7 @@ Desktop reader for academic PDFs. The PDF stays on screen. Read-aloud lives in t
 
 ## Install and run
 
-You need Git, Node.js 22.12 or newer, Python 3, and a current Rust toolchain from [rustup](https://rustup.rs).
+You need Git, Node.js 22.12 or newer, Python 3.12, and a current Rust toolchain from [rustup](https://rustup.rs). Speech setup needs Python 3.12 because Python 3.14 cannot install `kokoro-onnx`.
 
 ```bash
 git clone https://github.com/erfan-bayat13/paper-reader.git
@@ -18,7 +18,7 @@ npm start
 
 The first `npm start` compiles the Rust core and the speech planner. That compile can take a few minutes. Later starts reuse the build unless those sources change.
 
-`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice model. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing.
+`npm run tts:setup` creates a local Python 3.12 environment and downloads the Kokoro voice model. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing.
 
 Put API keys in Settings. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Gradium keys use the same Settings field and encryption as the other speech keys.
 
@@ -36,7 +36,7 @@ npm run dist:mac
 npm run dist:win
 ```
 
-A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Kokoro still uses the ONNX Runtime and espeak-ng libraries from the Python environment created by `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Pocket TTS still runs in that environment. Kokoro models are copied into the build when they are already downloaded.
+A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. The Mac disk image produced here is unsigned, so macOS may warn before it opens. The packaged Mac app includes the Kokoro models, the ONNX Runtime library, and the espeak-ng library and data, so Kokoro read-aloud from that download does not need Python. A source checkout still uses `npm run tts:setup` for those libraries. Pocket TTS still runs in the local Python environment.
 
 ## Reading
 
