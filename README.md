@@ -10,7 +10,7 @@ npm run tts:setup
 npm start
 ```
 
-`npm run tts:setup` creates a local Python environment and downloads the Kokoro voice models. It works on Linux, Mac, and Windows. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
+`npm run tts:setup` creates a local Python environment and downloads the full-precision Kokoro voice model. It works on Linux, Mac, and Windows. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
 
 ## Desktop build
 
@@ -33,7 +33,7 @@ A Mac build has to run on a Mac, and a Windows build is meant to run on Windows.
 - Drop a PDF on the left rail, or open one from the library.
 - Paste an arXiv link or id to open the PDF. arXiv HTML is used only as cleaner read-aloud text and is never shown.
 - Choose PDF text or arXiv text for speech.
-- Generate audio in the speech sidebar runs the selected speech model and prepares audio for the open paper. Playback starts after the first sentence while the rest of the paper body is prepared. Appendix sections, references, bibliography, and acknowledgements are not read aloud. While it runs, the sidebar shows Generating audio. Then play or pause with the round control at the bottom of the page. Skip back or forward 15 seconds from the same bar.
+- Generate audio in the speech sidebar runs the selected speech model and prepares audio for the open paper. Playback starts after the first sentence while the rest of the paper body is prepared. The paper title is spoken, then read-aloud jumps to the abstract. Author names, affiliations, emails, and other front matter between the title and the abstract are not read. Appendix sections, references, bibliography, and acknowledgements are not read aloud. While it runs, the sidebar shows Generating audio. Then play or pause with the round control at the bottom of the page. Pause holds until resume, and resume continues from the same place. Skip back or forward 15 seconds from the same bar. Double-click a word to jump read-aloud to that word.
 - The right sidebar holds compact read-aloud settings: speaker or voice, pace when the engine can change speaking rate, and playback speed. Those choices stay after reload and apply to the next playback.
 - Kokoro highlights each word from phoneme timings. ElevenLabs and Gradium can do the same when their timestamp responses are available. OpenAI speech and a custom speech URL usually cannot return word timings, so those highlights are estimated.
 - The speech panel can stay on local voices or use ElevenLabs, Gradium, OpenAI, or a custom speech endpoint. Keys and endpoints live in Settings.

@@ -10,6 +10,12 @@ const {
   skipTrailingWords,
   stripTrailingSpeechText,
   stripTrailingHtml,
+  stripFrontMatterHtml,
+  skipFrontMatterWords,
+  stripFrontMatterSpeechText,
+  stripSpeechText,
+  endsSpokenSentence,
+  frontMatterRange,
 } = require('../lib/speech-skip');
 
 function sampleWords() {
@@ -114,6 +120,91 @@ if (fs.existsSync(liveBert)) {
 }
 
 assert.strictEqual(bodyWordCount(['Title', 'Abstract', 'Hello.']), 3);
+
+const sampleFront = skipFrontMatterWords(sample);
+assert.strictEqual(sampleFront[0].text, 'Sparse');
+assert.ok(sampleFront.some((word) => word.text === 'Abstract'));
+assert.ok(!sampleFront.some((word) => word.text === 'Researcher,'));
+assert.ok(!sampleFront.some((word) => word.text === 'Scholar'));
+assert.ok(sampleFront.some((word) => word.text === 'study'));
+const sampleRange = frontMatterRange(sample);
+assert.ok(sampleRange);
+assert.strictEqual(sample[sampleRange.titleEnd].text, 'A.');
+assert.strictEqual(sample[sampleRange.abstractIndex].text, 'Abstract');
+
+const collapsed = sample.map((word) => ({ text: word.text, page: word.page, line: word.page + ':-1' }));
+const collapsedRange = frontMatterRange(collapsed);
+assert.ok(collapsedRange, 'collapsed line ids still find the author block');
+assert.strictEqual(collapsed[collapsedRange.titleEnd].text, 'A.');
+assert.ok(!skipFrontMatterWords(collapsed).some((word) => word.text === 'Researcher,'));
+
+const bertLayout = [
+  'BERT:', 'Pre-training', 'of', 'Deep', 'Bidirectional', 'Transformers', 'for',
+  'Language', 'Understanding',
+  'Jacob', 'Devlin', 'Ming-Wei', 'Chang', 'Kenton', 'Lee', 'Kristina', 'Toutanova',
+  'Google', 'AI', 'Language',
+  'Abstract',
+  'We', 'introduce', 'BERT.',
+].map((text, index) => {
+  const line = index < 7 ? '1:10' : index < 9 ? '1:26' : index < 17 ? '1:68' : index < 20 ? '1:82' : index < 21 ? '1:120' : '1:140';
+  return { text, page: '1', line };
+});
+const bertRange = frontMatterRange(bertLayout);
+assert.ok(bertRange);
+assert.strictEqual(bertLayout[bertRange.titleEnd].text, 'Jacob');
+assert.strictEqual(bertLayout[bertRange.abstractIndex].text, 'Abstract');
+assert.ok(skipFrontMatterWords(bertLayout).some((word) => word.text === 'Understanding'));
+assert.ok(!skipFrontMatterWords(bertLayout).some((word) => word.text === 'Jacob'));
+
+const bertFront = stripFrontMatterSpeechText(
+  [
+    'BERT : Pre-training of Deep Bidirectional Transformers for',
+    'Language Understanding',
+    '',
+    'Jacob Devlin',
+    'Ming-Wei Chang',
+    'Affiliation: Google AI Language',
+    'Email: {jacobdevlin}@google.com',
+    '',
+    'Abstract',
+    'We introduce a new language representation model called BERT.',
+  ].join('\n')
+);
+assert.ok(bertFront.includes('Language Understanding'));
+assert.ok(bertFront.includes('Abstract'));
+assert.ok(bertFront.includes('We introduce'));
+assert.ok(!bertFront.includes('Jacob Devlin'));
+assert.ok(!bertFront.includes('google.com'));
+assert.ok(!bertFront.includes('Google AI Language'));
+
+const bertHtmlFront = stripFrontMatterHtml(
+  [
+    '<article>',
+    '<h1 class="ltx_title ltx_title_document">BERT: Pre-training</h1>',
+    '<div class="ltx_authors"><span class="ltx_personname">Jacob Devlin</span>',
+    '<span class="ltx_contact ltx_role_email">devlin@google.com</span></div>',
+    '<div class="ltx_abstract"><h6>Abstract</h6><p>We introduce BERT.</p></div>',
+    '</article>',
+  ].join('')
+);
+assert.ok(bertHtmlFront.includes('BERT: Pre-training'));
+assert.ok(bertHtmlFront.includes('We introduce BERT'));
+assert.ok(!bertHtmlFront.includes('Jacob Devlin'));
+
+assert.ok(!endsSpokenSentence('A.', 'Researcher,'));
+assert.ok(endsSpokenSentence('PDFs.', 'Readers'));
+assert.ok(stripSpeechText('Title\nA. Author\nAbstract\nHello.\nReferences\n[1] X').includes('Abstract'));
+assert.ok(!stripSpeechText('Title\nA. Author\nAbstract\nHello.\nReferences\n[1] X').includes('A. Author'));
+
+if (fs.existsSync(liveBert)) {
+  const bertHtml = fs.readFileSync(liveBert, 'utf8');
+  const spoken = stripSpeechText(extractArxivText(stripFrontMatterHtml(stripTrailingHtml(bertHtml))));
+  assert.ok(/BERT/i.test(spoken));
+  assert.ok(/Abstract/i.test(spoken));
+  assert.ok(/We introduce/i.test(spoken));
+  assert.ok(!/Jacob Devlin/i.test(spoken));
+  assert.ok(!/google\.com/i.test(spoken));
+}
 
 console.log('speech skip tests passed');
 console.log('sample body words', sampleBody.length, 'of', sample.length);
