@@ -12,6 +12,7 @@
     "test:speech": "node scripts/test-speech-requests.js",
     "test:skip": "node scripts/test-speech-skip.js",
     "test:headings": "node scripts/test-speech-headings.js",
+    "test:cache": "node scripts/test-speech-cache.js",
     "export": "node scripts/export-notes-and-highlights.js",
     "dist": "node scripts/dist.js",
     "dist:linux": "node scripts/dist.js linux",
