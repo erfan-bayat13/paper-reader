@@ -10,6 +10,7 @@ __pycache__/
 .env.local
 exports/
 dist/
+kokoro-runtime/
 native/target/
 native/speech-wasm/target/
 renderer/*.d.ts

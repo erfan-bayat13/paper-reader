@@ -1,20 +1,26 @@
 # Paper Reader
 
-Desktop reader for academic PDFs. The page stays large, the library stays out of the way, and read-aloud lives in the right sidebar.
+Desktop reader for academic PDFs. The PDF stays on screen. Read-aloud lives in the right sidebar.
 
-The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, read-aloud playback decisions, paper search matching, citation field extraction, saved-audio keys, and formula copy also run in Rust. Kokoro and Phonon synthesis run in that core with the same models and the same audio. The core loads Kokoro when it starts, so the first sentence does not wait for that load. Pocket TTS still runs in the Python worker. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
+## Install and run
 
-## Run
+You need Git, Node.js 22.12 or newer, Python 3.12, and a current Rust toolchain from [rustup](https://rustup.rs). Speech setup needs Python 3.12 because Python 3.14 cannot install `kokoro-onnx`.
 
 ```bash
+git clone https://github.com/erfan-bayat13/paper-reader.git
+cd paper-reader
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
 npm install
 npm run tts:setup
 npm start
 ```
 
-`npm start` builds the release Rust core and the speech planner, then opens the window. Rust, Cargo, the `wasm32-unknown-unknown` target, and `wasm-bindgen` 0.2.130 are required for that build.
+The first `npm start` compiles the Rust core and the speech planner. That compile can take a few minutes. Later starts reuse the build unless those sources change.
 
-`npm run tts:setup` creates a local Python environment and downloads the full-precision Kokoro voice model. It works on Linux, Mac, and Windows. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
+`npm run tts:setup` creates a local Python 3.12 environment and downloads the Kokoro voice model. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing.
+
+Put API keys in Settings. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Gradium keys use the same Settings field and encryption as the other speech keys.
 
 ## Desktop build
 
@@ -22,7 +28,7 @@ npm start
 npm run dist
 ```
 
-That command builds the current computer: an AppImage on Linux, a disk image on Mac, or an installer on Windows. The project also defines the other targets:
+That command builds the Rust core and the speech planner, then packages the current computer: an AppImage on Linux, a disk image on Mac, or an installer on Windows. The project also defines the other targets:
 
 ```bash
 npm run dist:linux
@@ -30,7 +36,7 @@ npm run dist:mac
 npm run dist:win
 ```
 
-A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Kokoro still uses the ONNX Runtime and espeak-ng libraries from the Python environment created by `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Pocket TTS still runs in that environment. Kokoro models are copied into the build when they are already downloaded.
+A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. The Mac disk image produced here is unsigned, so macOS may warn before it opens. The packaged Mac app includes the Kokoro models, the ONNX Runtime library, and the espeak-ng library and data, so Kokoro read-aloud from that download does not need Python. A source checkout still uses `npm run tts:setup` for those libraries. Pocket TTS still runs in the local Python environment.
 
 ## Reading
 
@@ -46,6 +52,6 @@ A Mac build has to run on a Mac, and a Windows build is meant to run on Windows.
 - If Kokoro, Phonon, or Pocket TTS is not installed, the sidebar shows Install for that voice. Generate audio points to Install when the selected local voice is missing. Set up speech prepares the local Python environment and Kokoro models in the same folders as `npm run tts:setup`.
 - Ask the paper in the conversation thread. Chat can use OpenAI, Anthropic, a local model, or a custom endpoint. Keys and endpoints live in Settings.
 
-## Later, out of scope
+## License
 
-A future iPad reader, styled like Notability and limited to academic papers, with simple upload and text to speech, is a later direction. It is out of scope for this desktop app.
+MIT. See [LICENSE](LICENSE).

@@ -40,6 +40,10 @@ if (process.env.PAPER_READER_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.PAPER_READER_USER_DATA));
 }
 
+function runtimeRoot() {
+  return app.isPackaged ? process.resourcesPath : __dirname;
+}
+
 function coreBinary() {
   const candidates = [
     process.env.PAPER_READER_CORE,
@@ -104,13 +108,13 @@ function startCore() {
     throw new Error('Build the Rust core with cargo build --manifest-path native/Cargo.toml');
   }
   core = spawn(binary, [], {
-    cwd: __dirname,
+    cwd: runtimeRoot(),
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      PAPER_READER_APP_ROOT: __dirname,
+      PAPER_READER_APP_ROOT: runtimeRoot(),
       PAPER_READER_USER_DATA: app.getPath('userData'),
-      PAPER_READER_RESOURCES: app.isPackaged ? process.resourcesPath : __dirname,
+      PAPER_READER_RESOURCES: runtimeRoot(),
     },
   });
   watchPipe(core.stdin);

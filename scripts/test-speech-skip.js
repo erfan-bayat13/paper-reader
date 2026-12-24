@@ -82,7 +82,7 @@ assert.ok(!stripped.includes('[1]'));
 assert.ok(!/^References$/m.test(stripped));
 
 const mention = stripTrailingSpeechText(
-  'Academic tools mention bookmarks for Abstract, Methods, and References.\nWhen a PDF has no outline, the reader should say so.'
+  'Academic tools mention search for Abstract, Methods, and References.\nWhen a PDF has no saved notes, the reader should say so.'
 );
 assert.ok(mention.includes('References'));
 
