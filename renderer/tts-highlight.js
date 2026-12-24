@@ -60,7 +60,7 @@
     offset: 0,
     duration: 0,
     timings: [],
-    raf: 0,
+    tickTimer: 0,
     synthesisToken: 0,
     objectUrl: null,
     attaching: false,
@@ -419,7 +419,29 @@
     return chosen.index;
   }
 
+  // Seconds of audio until indexForTime can return a different word.
+  function nextWordChange(time) {
+    var next = state.duration;
+    var timings = state.timings;
+    for (var i = 0; i < timings.length; i++) {
+      var start = timings[i].start - 0.01;
+      if (start > time && start < next) next = start;
+      if (timings[i].end > time && timings[i].end < next) next = timings[i].end;
+    }
+    return Math.max(0, next - time);
+  }
+
+  function cancelTick() {
+    if (state.tickTimer) {
+      global.clearTimeout(state.tickTimer);
+      state.tickTimer = 0;
+    }
+  }
+
+  // Wakes only when the highlighted word can change, not on every display frame,
+  // so playback does not keep the renderer and compositor busy between words.
   function tick() {
+    state.tickTimer = 0;
     if (!state.playing || state.paused) return;
     var time = currentTime();
     if (time >= state.duration) {
@@ -429,7 +451,8 @@
     }
     highlightIndex(indexForTime(time));
     schedulePersistPosition();
-    state.raf = global.requestAnimationFrame(tick);
+    var delayMs = (nextWordChange(time) / playbackRate()) * 1000;
+    state.tickTimer = global.setTimeout(tick, Math.max(4, delayMs + 2));
   }
 
   function stopSource() {
@@ -462,11 +485,9 @@
       state.onChunkEnded = null;
       finishChunk();
     }
-    if (state.raf) {
-      global.cancelAnimationFrame(state.raf);
-      state.raf = 0;
-    }
+    cancelTick();
     stopSource();
+    suspendAudio();
     if (resetHighlight) clearHighlight();
     updateButtons();
   }
@@ -534,10 +555,20 @@
         state.audioContext = new AudioCtx();
       }
     }
-    if (state.audioContext.state === 'suspended' && !state.paused) {
-      state.audioContext.resume();
-    }
     return state.audioContext;
+  }
+
+  // A running context keeps the audio device and its threads awake even when
+  // silent, so it only runs while a sentence is playing. Calls are queued in
+  // order, so a suspend followed right away by a resume ends up running.
+  function resumeAudio() {
+    var context = state.audioContext;
+    if (context && context.state !== 'closed') context.resume();
+  }
+
+  function suspendAudio() {
+    var context = state.audioContext;
+    if (context && context.state !== 'closed') context.suspend();
   }
 
   function decodeAudio(result) {
@@ -581,6 +612,7 @@
     stopSource();
     ensureAudioContext(buffer && buffer.sampleRate);
     if (state.paused) return;
+    resumeAudio();
     var source = state.audioContext.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = playbackRate();
@@ -606,7 +638,8 @@
       }
     };
     updateButtons();
-    state.raf = global.requestAnimationFrame(tick);
+    cancelTick();
+    state.tickTimer = global.setTimeout(tick, 0);
   }
 
   function refreshFrontMatter() {
@@ -1119,6 +1152,7 @@
       if (autoplay) {
         startPreparedPlayback();
       } else {
+        suspendAudio();
         setStatus('Audio ready');
       }
       return true;
@@ -1331,10 +1365,8 @@
     state.paused = true;
     state.playing = true;
     stopSource();
-    if (state.raf) {
-      global.cancelAnimationFrame(state.raf);
-      state.raf = 0;
-    }
+    suspendAudio();
+    cancelTick();
     updateButtons();
     setStatus('Paused');
     persistPosition(false);

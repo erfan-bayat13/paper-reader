@@ -89,9 +89,19 @@ def _load_kokoro():
             "Kokoro model files are missing. Expected "
             f"{model_path.name} and {KOKORO_VOICES.name} in {MODEL_DIR}"
         )
+    import onnxruntime as rt
     from kokoro_onnx import Kokoro
+    from kokoro_onnx.session import resolve_providers
 
-    _kokoro = Kokoro(str(model_path), str(KOKORO_VOICES))
+    # Idle pool threads would otherwise busy-wait between operators. Synthesis
+    # takes as long without spinning, so spinning only burns CPU and battery.
+    options = rt.SessionOptions()
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    session = rt.InferenceSession(
+        str(model_path), sess_options=options, providers=resolve_providers()
+    )
+    _kokoro = Kokoro.from_session(session, str(KOKORO_VOICES))
     if not _kokoro.has_timings:
         raise RuntimeError("This Kokoro export does not report phoneme durations")
     return _kokoro
