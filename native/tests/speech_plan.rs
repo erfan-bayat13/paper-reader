@@ -1,5 +1,8 @@
 use paper_reader_core::speech_headings::HeadingRange;
-use paper_reader_core::speech_plan::{index_for_time, sentence_ranges, RangeTiming};
+use paper_reader_core::speech_plan::{
+    highlight_tick, index_for_time, playback_time, resume_reaches_end, seek_target, sentence_ranges,
+    RangeTiming,
+};
 use paper_reader_core::speech_skip::{front_matter_range, SpeechWord};
 use serde_json::json;
 
@@ -78,4 +81,36 @@ fn highlight_follows_word_timing() {
     ];
     assert_eq!(index_for_time(&timings, 0.2), 0);
     assert_eq!(index_for_time(&timings, 0.5), 1);
+}
+
+#[test]
+fn highlight_time_subtracts_capped_latency() {
+    let time = playback_time(true, true, false, 0.0, 1.0, 0.0, 1.0, 0.2, 0.0);
+    assert!((time - 0.92).abs() < 1e-9);
+    let paused = playback_time(true, true, true, 0.4, 1.0, 0.0, 1.0, 0.0, 0.0);
+    assert_eq!(paused, 0.4);
+}
+
+#[test]
+fn highlight_tick_waits_for_the_next_word() {
+    let timings = vec![
+        RangeTiming { text: "Sparse".into(), start: 0.0, end: 0.4, index: 0 },
+        RangeTiming { text: "Retrieval".into(), start: 0.4, end: 0.9, index: 1 },
+    ];
+    let tick = highlight_tick(0.2, 0.9, &timings, 1.0);
+    assert!(!tick.done);
+    assert_eq!(tick.index, 0);
+    assert!((tick.delay_ms - 192.0).abs() < 1e-6);
+    assert!(highlight_tick(0.9, 0.9, &timings, 1.0).done);
+}
+
+#[test]
+fn seek_walks_across_chunk_durations() {
+    let target = seek_target(1, 0.2, -1.0, &[0.5, 0.8]);
+    assert_eq!(target.chunk_index, 0);
+    assert!((target.offset - 0.0).abs() < 1e-9);
+    let ahead = seek_target(0, 0.4, 0.5, &[0.5, 0.8]);
+    assert_eq!(ahead.chunk_index, 1);
+    assert!((ahead.offset - 0.4).abs() < 1e-9);
+    assert!(resume_reaches_end(0.99, 1.0));
 }

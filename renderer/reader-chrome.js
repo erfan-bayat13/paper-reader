@@ -45,7 +45,12 @@
     try {
       var raw = global.localStorage.getItem(SOURCE_KEY);
       var parsed = raw ? JSON.parse(raw) : {};
-      if (parsed && parsed[paper.id] === 'arxiv' && (paper.hasArxivText || paper.arxivId)) return 'arxiv';
+      var stored = parsed && parsed[paper.id] === 'arxiv' ? 'arxiv' : 'pdf';
+      var hasArxiv = Boolean(paper.hasArxivText || paper.arxivId);
+      if (global.SpeechPlan && typeof global.SpeechPlan.speechSourceFor === 'function') {
+        return global.SpeechPlan.speechSourceFor(stored, hasArxiv);
+      }
+      if (stored === 'arxiv' && hasArxiv) return 'arxiv';
     } catch (_error) {
       /* ignore */
     }

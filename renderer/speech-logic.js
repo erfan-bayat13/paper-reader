@@ -42,6 +42,54 @@ let wasm_bindgen = (function(exports) {
     exports.assignWordLines = assignWordLines;
 
     /**
+     * @param {string} provider
+     * @param {string} engine
+     * @param {string} voice
+     * @param {string} pace
+     * @param {number} word_count
+     * @param {string} source
+     * @param {string} text_key
+     * @returns {string}
+     */
+    function audioKey(provider, engine, voice, pace, word_count, source, text_key) {
+        let deferred8_0;
+        let deferred8_1;
+        try {
+            const val7 = +word_count;
+            let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
+            try {
+                ptr0 = passStringToWasm0(provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = passStringToWasm0(pace, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len3 = WASM_VECTOR_LEN;
+                ptr4 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len4 = WASM_VECTOR_LEN;
+                ptr5 = passStringToWasm0(text_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len5 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
+                if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+                if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.audioKey(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val7, ptr4, len4, ptr5, len5);
+            deferred8_0 = ret[0];
+            deferred8_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred8_0, deferred8_1, 1);
+        }
+    }
+    exports.audioKey = audioKey;
+
+    /**
      * @param {any} words_js
      * @returns {number}
      */
@@ -71,6 +119,19 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.chunkIndexForWord = chunkIndexForWord;
+
+    /**
+     * @param {number} value
+     * @param {number} min
+     * @param {number} max
+     * @param {number} fallback
+     * @returns {number}
+     */
+    function clampNumber(value, min, max, fallback) {
+        const ret = wasm.clampNumber(value, min, max, fallback);
+        return ret;
+    }
+    exports.clampNumber = clampNumber;
 
     /**
      * @param {any} words_js
@@ -103,6 +164,39 @@ let wasm_bindgen = (function(exports) {
         return ret !== 0;
     }
     exports.endsSpokenSentence = endsSpokenSentence;
+
+    /**
+     * @param {number} result_duration
+     * @param {number} buffer_duration
+     * @returns {number}
+     */
+    function engineDuration(result_duration, buffer_duration) {
+        const ret = wasm.engineDuration(result_duration, buffer_duration);
+        return ret;
+    }
+    exports.engineDuration = engineDuration;
+
+    /**
+     * @param {any} texts_js
+     * @param {number} duration
+     * @returns {any}
+     */
+    function evenWordTimings(texts_js, duration) {
+        const ret = wasm.evenWordTimings(texts_js, duration);
+        return ret;
+    }
+    exports.evenWordTimings = evenWordTimings;
+
+    /**
+     * @param {any} timings_js
+     * @param {number} duration
+     * @returns {any}
+     */
+    function extendLastTiming(timings_js, duration) {
+        const ret = wasm.extendLastTiming(timings_js, duration);
+        return ret;
+    }
+    exports.extendLastTiming = extendLastTiming;
 
     /**
      * @param {any} pages_js
@@ -211,6 +305,18 @@ let wasm_bindgen = (function(exports) {
     exports.headingPaceScale = headingPaceScale;
 
     /**
+     * @param {number} lead_seconds
+     * @param {number} trail_seconds
+     * @param {number} sample_rate
+     * @returns {any}
+     */
+    function headingPad(lead_seconds, trail_seconds, sample_rate) {
+        const ret = wasm.headingPad(lead_seconds, trail_seconds, sample_rate);
+        return ret;
+    }
+    exports.headingPad = headingPad;
+
+    /**
      * @returns {number}
      */
     function headingPauseSeconds() {
@@ -242,6 +348,38 @@ let wasm_bindgen = (function(exports) {
     exports.headingStartsInside = headingStartsInside;
 
     /**
+     * @param {number} word_index
+     * @param {number} active_index
+     * @returns {string}
+     */
+    function highlightRole(word_index, active_index) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.highlightRole(word_index, active_index);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.highlightRole = highlightRole;
+
+    /**
+     * @param {number} time
+     * @param {number} duration
+     * @param {any} timings_js
+     * @param {number} speed
+     * @returns {any}
+     */
+    function highlightTick(time, duration, timings_js, speed) {
+        const ret = wasm.highlightTick(time, duration, timings_js, speed);
+        return ret;
+    }
+    exports.highlightTick = highlightTick;
+
+    /**
      * @param {any} timings_js
      * @param {number} time
      * @returns {number}
@@ -251,6 +389,49 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.indexForTime = indexForTime;
+
+    /**
+     * @param {number} word_index
+     * @param {number} readable
+     * @returns {boolean}
+     */
+    function jumpIsReadable(word_index, readable) {
+        const ret = wasm.jumpIsReadable(word_index, readable);
+        return ret !== 0;
+    }
+    exports.jumpIsReadable = jumpIsReadable;
+
+    /**
+     * @param {number} index
+     * @returns {number}
+     */
+    function jumpWordIndex(index) {
+        const ret = wasm.jumpWordIndex(index);
+        return ret >>> 0;
+    }
+    exports.jumpWordIndex = jumpWordIndex;
+
+    /**
+     * @param {string} engine
+     * @param {string} voice
+     * @returns {boolean}
+     */
+    function kokoroVoiceAllowed(engine, voice) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.kokoroVoiceAllowed(ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    exports.kokoroVoiceAllowed = kokoroVoiceAllowed;
 
     /**
      * @param {any} ranges_js
@@ -265,6 +446,16 @@ let wasm_bindgen = (function(exports) {
     exports.mapSpeechRangesToDisplay = mapSpeechRangesToDisplay;
 
     /**
+     * @param {any} ready_js
+     * @returns {number}
+     */
+    function nextMissingChunk(ready_js) {
+        const ret = wasm.nextMissingChunk(ready_js);
+        return ret;
+    }
+    exports.nextMissingChunk = nextMissingChunk;
+
+    /**
      * @param {any} timings_js
      * @param {number} time
      * @param {number} duration
@@ -275,6 +466,23 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.nextWordChange = nextWordChange;
+
+    /**
+     * @param {string} value
+     * @returns {string | undefined}
+     */
+    function normalizeHighlightColor(value) {
+        const ptr0 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.normalizeHighlightColor(ptr0, len0);
+        let v2;
+        if (ret[0] !== 0) {
+            v2 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v2;
+    }
+    exports.normalizeHighlightColor = normalizeHighlightColor;
 
     /**
      * @param {string} query
@@ -306,6 +514,17 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.offsetForWord = offsetForWord;
+
+    /**
+     * @param {number} output_latency_value
+     * @param {number} base_latency
+     * @returns {number}
+     */
+    function outputLatency(output_latency_value, base_latency) {
+        const ret = wasm.outputLatency(output_latency_value, base_latency);
+        return ret;
+    }
+    exports.outputLatency = outputLatency;
 
     /**
      * @param {string} provider
@@ -340,6 +559,29 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.parseReferenceFields = parseReferenceFields;
+
+    /**
+     * @param {number} now_ms
+     * @param {number} last_persist_ms
+     * @returns {number}
+     */
+    function persistDelayMs(now_ms, last_persist_ms) {
+        const ret = wasm.persistDelayMs(now_ms, last_persist_ms);
+        return ret;
+    }
+    exports.persistDelayMs = persistDelayMs;
+
+    /**
+     * @param {number} range_start
+     * @param {number} offset
+     * @param {any} timings_js
+     * @returns {number}
+     */
+    function playStartIndex(range_start, offset, timings_js) {
+        const ret = wasm.playStartIndex(range_start, offset, timings_js);
+        return ret;
+    }
+    exports.playStartIndex = playStartIndex;
 
     /**
      * @param {number} play_id
@@ -380,6 +622,16 @@ let wasm_bindgen = (function(exports) {
     }
     exports.playbackMarkReady = playbackMarkReady;
 
+    /**
+     * @param {number} offset
+     * @returns {number}
+     */
+    function playbackOffset(offset) {
+        const ret = wasm.playbackOffset(offset);
+        return ret;
+    }
+    exports.playbackOffset = playbackOffset;
+
     function playbackPause() {
         wasm.playbackPause();
     }
@@ -394,10 +646,56 @@ let wasm_bindgen = (function(exports) {
     }
     exports.playbackPrefetchIndex = playbackPrefetchIndex;
 
+    /**
+     * @param {number} speed
+     * @returns {number}
+     */
+    function playbackRate(speed) {
+        const ret = wasm.playbackRate(speed);
+        return ret;
+    }
+    exports.playbackRate = playbackRate;
+
     function playbackResume() {
         wasm.playbackResume();
     }
     exports.playbackResume = playbackResume;
+
+    /**
+     * @param {number} speech_word_count
+     * @returns {string}
+     */
+    function playbackSource(speech_word_count) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.playbackSource(speech_word_count);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.playbackSource = playbackSource;
+
+    /**
+     * @param {boolean} has_context
+     * @param {boolean} playing
+     * @param {boolean} paused
+     * @param {number} offset
+     * @param {number} context_time
+     * @param {number} started_at
+     * @param {number} speed
+     * @param {number} raw_output_latency
+     * @param {number} raw_base_latency
+     * @returns {number}
+     */
+    function playbackTime(has_context, playing, paused, offset, context_time, started_at, speed, raw_output_latency, raw_base_latency) {
+        const ret = wasm.playbackTime(has_context, playing, paused, offset, context_time, started_at, speed, raw_output_latency, raw_base_latency);
+        return ret;
+    }
+    exports.playbackTime = playbackTime;
 
     /**
      * @param {any} words_js
@@ -420,6 +718,118 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.rangeSpeechText = rangeSpeechText;
+
+    /**
+     * @param {number} body_word_limit
+     * @param {number} body_limit
+     * @param {number} word_count
+     * @returns {number}
+     */
+    function readableWordCount(body_word_limit, body_limit, word_count) {
+        const ret = wasm.readableWordCount(body_word_limit, body_limit, word_count);
+        return ret >>> 0;
+    }
+    exports.readableWordCount = readableWordCount;
+
+    /**
+     * @param {number} active_index
+     * @param {boolean} has_saved
+     * @param {boolean} saved_finished
+     * @param {number} saved_word_index
+     * @returns {number}
+     */
+    function restoredWordIndex(active_index, has_saved, saved_finished, saved_word_index) {
+        const ret = wasm.restoredWordIndex(active_index, has_saved, saved_finished, saved_word_index);
+        return ret;
+    }
+    exports.restoredWordIndex = restoredWordIndex;
+
+    /**
+     * @param {number} offset
+     * @param {number} duration
+     * @returns {boolean}
+     */
+    function resumeReachesEnd(offset, duration) {
+        const ret = wasm.resumeReachesEnd(offset, duration);
+        return ret !== 0;
+    }
+    exports.resumeReachesEnd = resumeReachesEnd;
+
+    /**
+     * @param {boolean} has_position
+     * @param {boolean} finished
+     * @param {any} ranges_js
+     * @param {number} word_index
+     * @param {number} readable
+     * @param {number} saved_chunk_index
+     * @param {number} saved_offset
+     * @param {boolean} has_settings
+     * @param {string | null | undefined} saved_provider
+     * @param {string | null | undefined} saved_engine
+     * @param {string | null | undefined} saved_voice
+     * @param {number | null | undefined} saved_pace
+     * @param {string} saved_source
+     * @param {string} provider
+     * @param {string} engine
+     * @param {string} voice
+     * @param {number} pace
+     * @param {string} source
+     * @returns {any}
+     */
+    function savedPlaybackTarget(has_position, finished, ranges_js, word_index, readable, saved_chunk_index, saved_offset, has_settings, saved_provider, saved_engine, saved_voice, saved_pace, saved_source, provider, engine, voice, pace, source) {
+        const val9 = +has_position;
+        const val10 = +finished;
+        const val11 = +word_index;
+        const val12 = +readable;
+        const val13 = +saved_chunk_index;
+        const val14 = +saved_offset;
+        const val15 = +has_settings;
+        const val16 = +(isLikeNone(saved_pace) ? 0 : saved_pace);
+        const val17 = +pace;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7;
+        try {
+            ptr0 = isLikeNone(saved_provider) ? 0 : passStringToWasm0(saved_provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = isLikeNone(saved_engine) ? 0 : passStringToWasm0(saved_engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = isLikeNone(saved_voice) ? 0 : passStringToWasm0(saved_voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passStringToWasm0(saved_source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passStringToWasm0(provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len4 = WASM_VECTOR_LEN;
+            ptr5 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len5 = WASM_VECTOR_LEN;
+            ptr6 = passStringToWasm0(voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len6 = WASM_VECTOR_LEN;
+            ptr7 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len7 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr7) { wasm.__wbindgen_free(ptr7, len7 * 1, 1); }
+            if (ptr6) { wasm.__wbindgen_free(ptr6, len6 * 1, 1); }
+            if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
+            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.savedPlaybackTarget(val9, val10, ranges_js, val11, val12, val13, val14, val15, ptr0, len0, ptr1, len1, ptr2, len2, !isLikeNone(saved_pace), val16, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, val17, ptr7, len7);
+        return ret;
+    }
+    exports.savedPlaybackTarget = savedPlaybackTarget;
+
+    /**
+     * @param {any} current_js
+     * @param {any} saved_js
+     * @returns {boolean}
+     */
+    function savedRangesMatch(current_js, saved_js) {
+        const ret = wasm.savedRangesMatch(current_js, saved_js);
+        return ret !== 0;
+    }
+    exports.savedRangesMatch = savedRangesMatch;
 
     /**
      * @param {string} text
@@ -446,6 +856,19 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.searchSnippetAround = searchSnippetAround;
+
+    /**
+     * @param {number} chunk_index
+     * @param {number} offset
+     * @param {number} delta
+     * @param {any} durations_js
+     * @returns {any}
+     */
+    function seekTarget(chunk_index, offset, delta, durations_js) {
+        const ret = wasm.seekTarget(chunk_index, offset, delta, durations_js);
+        return ret;
+    }
+    exports.seekTarget = seekTarget;
 
     /**
      * @param {any} words_js
@@ -526,6 +949,16 @@ let wasm_bindgen = (function(exports) {
     exports.skipFrontMatterWords = skipFrontMatterWords;
 
     /**
+     * @param {number} seconds
+     * @returns {number}
+     */
+    function skipSeconds(seconds) {
+        const ret = wasm.skipSeconds(seconds);
+        return ret;
+    }
+    exports.skipSeconds = skipSeconds;
+
+    /**
      * @param {any} words_js
      * @returns {any}
      */
@@ -548,6 +981,66 @@ let wasm_bindgen = (function(exports) {
     exports.speechIndexForDisplay = speechIndexForDisplay;
 
     /**
+     * @param {string} text
+     * @param {string} provider
+     * @param {string} engine
+     * @param {string} voice
+     * @param {string} voice_id
+     * @param {number} pace
+     * @param {boolean} heading
+     * @returns {any}
+     */
+    function speechRequest(text, provider, engine, voice, voice_id, pace, heading) {
+        const val6 = +pace;
+        const val7 = +heading;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
+        try {
+            ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passStringToWasm0(voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passStringToWasm0(voice_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len4 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.speechRequest(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, val6, val7);
+        return ret;
+    }
+    exports.speechRequest = speechRequest;
+
+    /**
+     * @param {string} stored
+     * @param {boolean} has_arxiv
+     * @returns {string}
+     */
+    function speechSourceFor(stored, has_arxiv) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const val2 = +has_arxiv;
+            const ptr0 = passStringToWasm0(stored, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.speechSourceFor(ptr0, len0, val2);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    exports.speechSourceFor = speechSourceFor;
+
+    /**
      * @param {any} words_js
      * @param {any} speech_js
      * @param {number} limit
@@ -567,6 +1060,18 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.speechTextKey = speechTextKey;
+
+    /**
+     * @param {string} text
+     * @returns {any}
+     */
+    function splitSpeechWords(text) {
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.splitSpeechWords(ptr0, len0);
+        return ret;
+    }
+    exports.splitSpeechWords = splitSpeechWords;
 
     /**
      * @param {string} html
@@ -649,6 +1154,16 @@ let wasm_bindgen = (function(exports) {
     exports.stripTrailingSpeechText = stripTrailingSpeechText;
 
     /**
+     * @param {any} ends_js
+     * @returns {boolean}
+     */
+    function timingsNeedEstimate(ends_js) {
+        const ret = wasm.timingsNeedEstimate(ends_js);
+        return ret !== 0;
+    }
+    exports.timingsNeedEstimate = timingsNeedEstimate;
+
+    /**
      * @param {string} text
      * @returns {string}
      */
@@ -667,6 +1182,29 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.toLatex = toLatex;
+
+    /**
+     * @param {boolean} playing
+     * @param {boolean} paused
+     * @param {boolean} generating
+     * @param {boolean} prepared_ready
+     * @param {boolean} saved_finished
+     * @param {number} active_index
+     * @returns {string}
+     */
+    function togglePlayAction(playing, paused, generating, prepared_ready, saved_finished, active_index) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.togglePlayAction(playing, paused, generating, prepared_ready, saved_finished, active_index);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.togglePlayAction = togglePlayAction;
     function __wbg_get_imports() {
         const import0 = {
             __proto__: null,

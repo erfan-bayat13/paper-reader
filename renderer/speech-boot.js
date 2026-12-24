@@ -30,7 +30,7 @@
     global.__speechBootError = String(error && error.stack || error);
     throw error;
   }
-  if (typeof wasm_bindgen.sentenceRanges !== 'function' || typeof wasm_bindgen.findSearchMatches !== 'function' || typeof wasm_bindgen.extractCitationDetails !== 'function' || typeof wasm_bindgen.speechTextKey !== 'function' || typeof wasm_bindgen.toLatex !== 'function' || typeof wasm_bindgen.assignWordLines !== 'function' || typeof wasm_bindgen.filterHeadingRanges !== 'function') {
+  if (typeof wasm_bindgen.sentenceRanges !== 'function' || typeof wasm_bindgen.findSearchMatches !== 'function' || typeof wasm_bindgen.extractCitationDetails !== 'function' || typeof wasm_bindgen.speechTextKey !== 'function' || typeof wasm_bindgen.toLatex !== 'function' || typeof wasm_bindgen.assignWordLines !== 'function' || typeof wasm_bindgen.filterHeadingRanges !== 'function' || typeof wasm_bindgen.highlightTick !== 'function' || typeof wasm_bindgen.playbackTime !== 'function' || typeof wasm_bindgen.seekTarget !== 'function' || typeof wasm_bindgen.savedPlaybackTarget !== 'function') {
     throw new Error('Speech planner did not start.');
   }
 
@@ -73,6 +73,38 @@
     rangeSpeechText: wasm_bindgen.rangeSpeechText,
     shiftTimings: wasm_bindgen.shiftTimings,
     paceRange: wasm_bindgen.paceRange,
+    playbackRate: wasm_bindgen.playbackRate,
+    outputLatency: wasm_bindgen.outputLatency,
+    playbackTime: wasm_bindgen.playbackTime,
+    highlightTick: wasm_bindgen.highlightTick,
+    highlightRole: wasm_bindgen.highlightRole,
+    playStartIndex: wasm_bindgen.playStartIndex,
+    resumeReachesEnd: wasm_bindgen.resumeReachesEnd,
+    seekTarget: wasm_bindgen.seekTarget,
+    savedPlaybackTarget: wasm_bindgen.savedPlaybackTarget,
+    evenWordTimings: wasm_bindgen.evenWordTimings,
+    extendLastTiming: wasm_bindgen.extendLastTiming,
+    audioKey: wasm_bindgen.audioKey,
+    restoredWordIndex: wasm_bindgen.restoredWordIndex,
+    persistDelayMs: wasm_bindgen.persistDelayMs,
+    clampNumber: wasm_bindgen.clampNumber,
+    kokoroVoiceAllowed: wasm_bindgen.kokoroVoiceAllowed,
+    speechSourceFor: wasm_bindgen.speechSourceFor,
+    normalizeHighlightColor: wasm_bindgen.normalizeHighlightColor,
+    playbackSource: wasm_bindgen.playbackSource,
+    readableWordCount: wasm_bindgen.readableWordCount,
+    skipSeconds: wasm_bindgen.skipSeconds,
+    timingsNeedEstimate: wasm_bindgen.timingsNeedEstimate,
+    engineDuration: wasm_bindgen.engineDuration,
+    savedRangesMatch: wasm_bindgen.savedRangesMatch,
+    nextMissingChunk: wasm_bindgen.nextMissingChunk,
+    togglePlayAction: wasm_bindgen.togglePlayAction,
+    jumpWordIndex: wasm_bindgen.jumpWordIndex,
+    jumpIsReadable: wasm_bindgen.jumpIsReadable,
+    splitSpeechWords: wasm_bindgen.splitSpeechWords,
+    playbackOffset: wasm_bindgen.playbackOffset,
+    headingPad: wasm_bindgen.headingPad,
+    speechRequest: wasm_bindgen.speechRequest,
   };
   global.SpeechPlayback = {
     begin: wasm_bindgen.playbackBegin,

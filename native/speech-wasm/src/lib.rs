@@ -16,9 +16,16 @@ use speech_headings::{
     HEADING_PAUSE_SECONDS,
 };
 use speech_plan::{
-    align_speech_to_display, align_timings_to_range, chunk_index_for_word, index_for_time,
-    next_word_change, offset_for_word, pace_range, sentence_ranges, shift_timings,
-    speech_index_for_display, RangeTiming, SentenceRange, TimedWord,
+    align_speech_to_display, align_timings_to_range, audio_key, chunk_index_for_word,
+    clamp_number, engine_duration, even_word_timings, extend_last_timing, highlight_role,
+    heading_pad, highlight_tick, index_for_time, jump_is_readable, jump_word_index, kokoro_voice_allowed,
+    next_missing_chunk,
+    next_word_change, normalize_highlight_color, offset_for_word, output_latency, pace_range,
+    persist_delay_ms, play_start_index, playback_offset, playback_rate, playback_source,
+    playback_time, readable_word_count, restored_word_index, resume_reaches_end,
+    saved_playback_target, saved_ranges_match, seek_target, sentence_ranges, shift_timings,
+    skip_seconds, speech_index_for_display, speech_request, speech_source_for, split_speech_words,
+    timings_need_estimate, toggle_play_action, RangeTiming, SentenceRange, TimedWord,
 };
 use speech_skip::{
     body_word_count, ends_spoken_sentence, front_matter_range, skip_front_matter_words,
@@ -362,4 +369,249 @@ pub fn range_speech_text_js(
 #[wasm_bindgen(js_name = toLatex)]
 pub fn to_latex_js(text: &str) -> String {
     latex::to_latex(text)
+}
+
+#[wasm_bindgen(js_name = playbackRate)]
+pub fn playback_rate_js(speed: f64) -> f64 {
+    playback_rate(speed)
+}
+
+#[wasm_bindgen(js_name = outputLatency)]
+pub fn output_latency_js(output_latency_value: f64, base_latency: f64) -> f64 {
+    output_latency(output_latency_value, base_latency)
+}
+
+#[wasm_bindgen(js_name = playbackTime)]
+pub fn playback_time_js(
+    has_context: bool,
+    playing: bool,
+    paused: bool,
+    offset: f64,
+    context_time: f64,
+    started_at: f64,
+    speed: f64,
+    raw_output_latency: f64,
+    raw_base_latency: f64,
+) -> f64 {
+    playback_time(
+        has_context,
+        playing,
+        paused,
+        offset,
+        context_time,
+        started_at,
+        speed,
+        raw_output_latency,
+        raw_base_latency,
+    )
+}
+
+#[wasm_bindgen(js_name = highlightTick)]
+pub fn highlight_tick_js(time: f64, duration: f64, timings_js: JsValue, speed: f64) -> JsValue {
+    let timings: Vec<RangeTiming> = serde_wasm_bindgen::from_value(timings_js).unwrap_or_default();
+    to_js(&highlight_tick(time, duration, &timings, speed))
+}
+
+#[wasm_bindgen(js_name = highlightRole)]
+pub fn highlight_role_js(word_index: usize, active_index: i32) -> String {
+    highlight_role(word_index, active_index).to_string()
+}
+
+#[wasm_bindgen(js_name = playStartIndex)]
+pub fn play_start_index_js(range_start: usize, offset: f64, timings_js: JsValue) -> i32 {
+    let timings: Vec<RangeTiming> = serde_wasm_bindgen::from_value(timings_js).unwrap_or_default();
+    play_start_index(range_start, offset, &timings)
+}
+
+#[wasm_bindgen(js_name = resumeReachesEnd)]
+pub fn resume_reaches_end_js(offset: f64, duration: f64) -> bool {
+    resume_reaches_end(offset, duration)
+}
+
+#[wasm_bindgen(js_name = seekTarget)]
+pub fn seek_target_js(chunk_index: usize, offset: f64, delta: f64, durations_js: JsValue) -> JsValue {
+    let durations: Vec<f64> = serde_wasm_bindgen::from_value(durations_js).unwrap_or_default();
+    to_js(&seek_target(chunk_index, offset, delta, &durations))
+}
+
+#[wasm_bindgen(js_name = savedPlaybackTarget)]
+pub fn saved_playback_target_js(
+    has_position: bool,
+    finished: bool,
+    ranges_js: JsValue,
+    word_index: f64,
+    readable: usize,
+    saved_chunk_index: f64,
+    saved_offset: f64,
+    has_settings: bool,
+    saved_provider: Option<String>,
+    saved_engine: Option<String>,
+    saved_voice: Option<String>,
+    saved_pace: Option<f64>,
+    saved_source: String,
+    provider: String,
+    engine: String,
+    voice: String,
+    pace: f64,
+    source: String,
+) -> JsValue {
+    let ranges: Vec<SentenceRange> = serde_wasm_bindgen::from_value(ranges_js).unwrap_or_default();
+    let saved_source = if saved_source.is_empty() { "pdf".to_string() } else { saved_source };
+    to_js(&saved_playback_target(
+        has_position,
+        finished,
+        &ranges,
+        word_index,
+        readable,
+        saved_chunk_index,
+        saved_offset,
+        has_settings,
+        saved_provider.as_deref(),
+        saved_engine.as_deref(),
+        saved_voice.as_deref(),
+        saved_pace,
+        &saved_source,
+        &provider,
+        &engine,
+        &voice,
+        pace,
+        &source,
+    ))
+}
+
+#[wasm_bindgen(js_name = evenWordTimings)]
+pub fn even_word_timings_js(texts_js: JsValue, duration: f64) -> JsValue {
+    let texts: Vec<String> = serde_wasm_bindgen::from_value(texts_js).unwrap_or_default();
+    to_js(&even_word_timings(&texts, duration))
+}
+
+#[wasm_bindgen(js_name = extendLastTiming)]
+pub fn extend_last_timing_js(timings_js: JsValue, duration: f64) -> JsValue {
+    let mut timings: Vec<RangeTiming> = serde_wasm_bindgen::from_value(timings_js).unwrap_or_default();
+    extend_last_timing(&mut timings, duration);
+    to_js(&timings)
+}
+
+#[wasm_bindgen(js_name = audioKey)]
+pub fn audio_key_js(
+    provider: &str,
+    engine: &str,
+    voice: &str,
+    pace: &str,
+    word_count: usize,
+    source: &str,
+    text_key: &str,
+) -> String {
+    audio_key(provider, engine, voice, pace, word_count, source, text_key)
+}
+
+#[wasm_bindgen(js_name = restoredWordIndex)]
+pub fn restored_word_index_js(active_index: i32, has_saved: bool, saved_finished: bool, saved_word_index: f64) -> f64 {
+    restored_word_index(active_index, has_saved, saved_finished, saved_word_index)
+}
+
+#[wasm_bindgen(js_name = persistDelayMs)]
+pub fn persist_delay_ms_js(now_ms: f64, last_persist_ms: f64) -> f64 {
+    persist_delay_ms(now_ms, last_persist_ms)
+}
+
+#[wasm_bindgen(js_name = clampNumber)]
+pub fn clamp_number_js(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
+    clamp_number(value, min, max, fallback)
+}
+
+#[wasm_bindgen(js_name = kokoroVoiceAllowed)]
+pub fn kokoro_voice_allowed_js(engine: &str, voice: &str) -> bool {
+    kokoro_voice_allowed(engine, voice)
+}
+
+#[wasm_bindgen(js_name = speechSourceFor)]
+pub fn speech_source_for_js(stored: &str, has_arxiv: bool) -> String {
+    speech_source_for(stored, has_arxiv).to_string()
+}
+
+#[wasm_bindgen(js_name = normalizeHighlightColor)]
+pub fn normalize_highlight_color_js(value: &str) -> Option<String> {
+    normalize_highlight_color(value)
+}
+
+#[wasm_bindgen(js_name = playbackSource)]
+pub fn playback_source_js(speech_word_count: usize) -> String {
+    playback_source(speech_word_count).to_string()
+}
+
+#[wasm_bindgen(js_name = readableWordCount)]
+pub fn readable_word_count_js(body_word_limit: usize, body_limit: usize, word_count: usize) -> usize {
+    readable_word_count(body_word_limit, body_limit, word_count)
+}
+
+#[wasm_bindgen(js_name = skipSeconds)]
+pub fn skip_seconds_js(seconds: f64) -> f64 {
+    skip_seconds(seconds)
+}
+
+#[wasm_bindgen(js_name = timingsNeedEstimate)]
+pub fn timings_need_estimate_js(ends_js: JsValue) -> bool {
+    let ends: Vec<Option<f64>> = serde_wasm_bindgen::from_value(ends_js).unwrap_or_default();
+    timings_need_estimate(&ends)
+}
+
+#[wasm_bindgen(js_name = engineDuration)]
+pub fn engine_duration_js(result_duration: f64, buffer_duration: f64) -> f64 {
+    engine_duration(result_duration, buffer_duration)
+}
+
+#[wasm_bindgen(js_name = savedRangesMatch)]
+pub fn saved_ranges_match_js(current_js: JsValue, saved_js: JsValue) -> bool {
+    let current: Vec<SentenceRange> = serde_wasm_bindgen::from_value(current_js).unwrap_or_default();
+    let saved: Vec<SentenceRange> = serde_wasm_bindgen::from_value(saved_js).unwrap_or_default();
+    saved_ranges_match(&current, &saved)
+}
+
+#[wasm_bindgen(js_name = nextMissingChunk)]
+pub fn next_missing_chunk_js(ready_js: JsValue) -> i32 {
+    let ready: Vec<bool> = serde_wasm_bindgen::from_value(ready_js).unwrap_or_default();
+    next_missing_chunk(&ready)
+}
+
+#[wasm_bindgen(js_name = togglePlayAction)]
+pub fn toggle_play_action_js(
+    playing: bool,
+    paused: bool,
+    generating: bool,
+    prepared_ready: bool,
+    saved_finished: bool,
+    active_index: i32,
+) -> String {
+    toggle_play_action(playing, paused, generating, prepared_ready, saved_finished, active_index).to_string()
+}
+
+#[wasm_bindgen(js_name = jumpWordIndex)]
+pub fn jump_word_index_js(index: f64) -> usize {
+    jump_word_index(index)
+}
+
+#[wasm_bindgen(js_name = jumpIsReadable)]
+pub fn jump_is_readable_js(word_index: usize, readable: usize) -> bool {
+    jump_is_readable(word_index, readable)
+}
+
+#[wasm_bindgen(js_name = splitSpeechWords)]
+pub fn split_speech_words_js(text: &str) -> JsValue {
+    to_js(&split_speech_words(text))
+}
+
+#[wasm_bindgen(js_name = playbackOffset)]
+pub fn playback_offset_js(offset: f64) -> f64 {
+    playback_offset(offset)
+}
+
+#[wasm_bindgen(js_name = headingPad)]
+pub fn heading_pad_js(lead_seconds: f64, trail_seconds: f64, sample_rate: f64) -> JsValue {
+    to_js(&heading_pad(lead_seconds, trail_seconds, sample_rate))
+}
+
+#[wasm_bindgen(js_name = speechRequest)]
+pub fn speech_request_js(text: &str, provider: &str, engine: &str, voice: &str, voice_id: &str, pace: f64, heading: bool) -> JsValue {
+    to_js(&speech_request(text, provider, engine, voice, voice_id, pace, heading))
 }

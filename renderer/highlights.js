@@ -41,6 +41,9 @@
 
   function normalizeColor(value) {
     if (typeof value !== 'string') return null;
+    if (global.SpeechPlan && typeof global.SpeechPlan.normalizeHighlightColor === 'function') {
+      return global.SpeechPlan.normalizeHighlightColor(value) || null;
+    }
     var color = value.trim().toLowerCase();
     if (color === 'yellow') return PRESET_COLORS[0].value;
     if (/^#[0-9a-f]{6}$/.test(color)) return color;
