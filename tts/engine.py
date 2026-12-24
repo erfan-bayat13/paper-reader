@@ -22,6 +22,8 @@ from tts.align import align_words, group_phoneme_words, split_words  # noqa: E40
 
 DEFAULT_ENGINE = "kokoro"
 DEFAULT_VOICE = "af_heart"
+HEADING_PACE_SCALE = 0.85
+HEADING_PHONON_DURATION_DELTA = 0.8
 MODEL_DIR = Path(os.environ.get("PAPER_READER_TTS_MODELS", ROOT / "models"))
 KOKORO_MODEL_NAMES = (
     "kokoro-v1.0.onnx",
@@ -40,6 +42,7 @@ def _kokoro_model_path() -> Path:
 
 _kokoro = None
 _phonon = None
+_phonon_heading = None
 _pocket = None
 _pocket_states: dict[str, object] = {}
 
@@ -183,9 +186,11 @@ def _clamp_kokoro_speed(speed: float) -> float:
     return max(0.5, min(2.0, value))
 
 
-def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
+def _synthesize_kokoro(text: str, voice: str, speed: float, heading: bool = False) -> dict:
     kokoro = _load_kokoro()
     voice = voice or DEFAULT_VOICE
+    if heading:
+        speed = float(speed or 1.0) * HEADING_PACE_SCALE
     speed = _clamp_kokoro_speed(speed)
     samples, sample_rate, timings = kokoro.create_timed(
         text,
@@ -216,25 +221,35 @@ def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
     }
 
 
-def _load_phonon():
-    global _phonon
-    if _phonon is not None:
-        return _phonon
+def _open_phonon(conditions=None):
     import ptts
 
+    kwargs = {"lang": "en"}
+    if conditions:
+        kwargs["conditions"] = conditions
     local_model = MODEL_DIR / "phonon"
     if local_model.is_dir() and any(local_model.iterdir()):
         try:
-            _phonon = ptts.TTS(str(local_model), lang="en")
-            return _phonon
+            return ptts.TTS(str(local_model), **kwargs)
         except Exception:
             pass
-    _phonon = ptts.TTS(lang="en")
+    return ptts.TTS(**kwargs)
+
+
+def _load_phonon(heading: bool = False):
+    global _phonon, _phonon_heading
+    if heading:
+        if _phonon_heading is None:
+            _phonon_heading = _open_phonon({"duration_delta": HEADING_PHONON_DURATION_DELTA})
+        return _phonon_heading
+    if _phonon is not None:
+        return _phonon
+    _phonon = _open_phonon()
     return _phonon
 
 
-def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
-    tts = _load_phonon()
+def _synthesize_phonon(text: str, voice: str, speed: float, heading: bool = False) -> dict:
+    tts = _load_phonon(heading)
     synth_kwargs = {}
     if voice and voice != "default":
         synth_kwargs["voice"] = voice
@@ -321,19 +336,24 @@ def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
     }
 
 
-def synthesize(text: str, engine: str, voice: str, speed: float) -> dict:
+def synthesize(text: str, engine: str, voice: str, speed: float, heading: bool = False) -> dict:
     text = (text or "").strip()
     if not text:
         raise ValueError("Nothing to read")
     speed = float(speed or 1.0)
     engine = (engine or DEFAULT_ENGINE).lower()
+    heading = bool(heading)
     if engine == "kokoro":
-        return _synthesize_kokoro(text, voice or DEFAULT_VOICE, speed)
-    if engine == "phonon":
-        return _synthesize_phonon(text, voice, speed)
-    if engine == "pocket":
-        return _synthesize_pocket(text, voice, speed)
-    raise ValueError(f"Unknown engine {engine}")
+        result = _synthesize_kokoro(text, voice or DEFAULT_VOICE, speed, heading)
+    elif engine == "phonon":
+        result = _synthesize_phonon(text, voice, speed, heading)
+    elif engine == "pocket":
+        result = _synthesize_pocket(text, voice, speed)
+    else:
+        raise ValueError(f"Unknown engine {engine}")
+    result["heading"] = heading
+    result["headingPace"] = engine in ("kokoro", "phonon")
+    return result
 
 
 def handle(message: dict) -> dict:
@@ -353,6 +373,7 @@ def handle(message: dict) -> dict:
             message.get("engine") or DEFAULT_ENGINE,
             message.get("voice") or DEFAULT_VOICE,
             message.get("speed") or 1.0,
+            bool(message.get("heading")),
         )
         result["id"] = request_id
         result["ok"] = True

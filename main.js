@@ -7,8 +7,9 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 const { collectAnnotations, writeExport } = require('./lib/export-annotations');
-const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
-const { stripTrailingSpeechText } = require('./lib/speech-skip');
+const { extractArxivText, extractArxivHeadings, parseArxivId } = require('./lib/arxiv-text');
+const { stripTrailingSpeechText, stripTrailingHtml, stripFrontMatterHtml } = require('./lib/speech-skip');
+const { headingPace } = require('./lib/speech-headings');
 const speechCache = require('./lib/speech-cache');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
@@ -122,7 +123,7 @@ async function synthesizeExternal(body) {
       apiKey: apiKey,
       baseUrl: slot.endpoint || elevenlabs.DEFAULT_BASE_URL,
       voiceId: body.voiceId || slot.voice || elevenlabs.DEFAULT_VOICE_ID,
-      speed: body.pace != null ? body.pace : body.speed,
+      speed: headingAdjustedPace(body, 0.7, 1.2),
     });
     const aligned = timingsFromAlignment(text, result.alignment);
     return audioPayload(
@@ -140,7 +141,7 @@ async function synthesizeExternal(body) {
       apiKey: apiKey,
       baseUrl: slot.endpoint || gradium.DEFAULT_BASE_URL,
       voiceId: body.voiceId || slot.voice || gradium.DEFAULT_VOICE_ID,
-      pace: body.pace != null ? body.pace : body.speed,
+      pace: headingAdjustedPace(body, 0.5, 2),
     });
     const aligned = timingsFromWordSegments(text, result.words);
     return audioPayload(
@@ -157,7 +158,7 @@ async function synthesizeExternal(body) {
       apiKey: slot.key,
       url: slot.endpoint,
       voice: body.voice || slot.voice || secrets.tts.customVoice || 'alloy',
-      speed: body.pace != null ? body.pace : body.speed,
+      speed: headingAdjustedPace(body, 0.25, 4),
     });
     return audioPayload(result, text, 'openai', 'estimated', estimateWordTimings(text, 0));
   }
@@ -167,7 +168,7 @@ async function synthesizeExternal(body) {
       url: slot.endpoint,
       apiKey: slot.key,
       voice: body.voice || slot.voice || secrets.tts.customVoice,
-      speed: body.pace != null ? body.pace : body.speed,
+      speed: headingAdjustedPace(body, 0.25, 4),
     });
     const words = Array.isArray(result.words) && result.words.length ? result.words : estimateWordTimings(text, 0);
     return audioPayload(result, text, 'custom', result.words && result.words.length ? 'native' : 'estimated', words);
@@ -461,6 +462,16 @@ function paperTextPath(id) {
   return path.join(libraryDir(), id + '.txt');
 }
 
+function paperHtmlPath(id) {
+  return path.join(libraryDir(), id + '.html');
+}
+
+function headingAdjustedPace(body, min, max) {
+  const pace = body && (body.pace != null ? body.pace : body.speed);
+  if (!body || !body.heading) return pace;
+  return headingPace(pace, min, max);
+}
+
 async function fetchBuffer(url) {
   const response = await fetch(url, {
     redirect: 'follow',
@@ -482,9 +493,11 @@ async function importArxivPaper(rawId) {
   let hasArxivText = false;
   try {
     const htmlBuffer = await fetchBuffer('https://arxiv.org/html/' + arxivId);
-    const text = extractArxivText(htmlBuffer.toString('utf8'));
+    const html = htmlBuffer.toString('utf8');
+    const text = extractArxivText(html);
     if (text.length > 40) {
       fs.writeFileSync(paperTextPath(paper.id), text, 'utf8');
+      fs.writeFileSync(paperHtmlPath(paper.id), html, 'utf8');
       hasArxivText = true;
     }
   } catch (_error) {
@@ -800,6 +813,35 @@ ipcMain.handle('library:read-tts-text', (_event, id) => {
   return stripTrailingSpeechText(fs.readFileSync(textPath, 'utf8'));
 });
 
+async function arxivHtmlForPaper(paper) {
+  if (!paper) return '';
+  const htmlPath = paperHtmlPath(paper.id);
+  if (isInsideLibrary(htmlPath) && fs.existsSync(htmlPath)) {
+    return fs.readFileSync(htmlPath, 'utf8');
+  }
+  if (!paper.arxivId) return '';
+  try {
+    const htmlBuffer = await fetchBuffer('https://arxiv.org/html/' + paper.arxivId);
+    const html = htmlBuffer.toString('utf8');
+    if (html.length > 40 && isInsideLibrary(htmlPath)) {
+      fs.writeFileSync(htmlPath, html, 'utf8');
+    }
+    return html;
+  } catch (_error) {
+    return '';
+  }
+}
+
+ipcMain.handle('library:read-tts-headings', async (_event, id) => {
+  const paper = findPaper(id);
+  if (!paper || !(paper.hasArxivText || paper.arxivId)) {
+    return [];
+  }
+  const html = await arxivHtmlForPaper(paper);
+  if (!html) return [];
+  return extractArxivHeadings(stripFrontMatterHtml(stripTrailingHtml(html)));
+});
+
 ipcMain.handle('providers:status', async () => {
   return getSecretStore().publicStatus();
 });
@@ -930,7 +972,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
       const result = await elevenlabs.synthesizeSpeech({
         text: body.text,
         voiceId: selected.voiceId,
-        speed: body.pace != null ? body.pace : body.speed,
+        speed: headingAdjustedPace(body, 0.7, 1.2),
       });
       return {
         mimeType: result.mimeType,
@@ -950,6 +992,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
       engine: String(body.engine || 'kokoro'),
       voice: String(body.voice || 'af_heart'),
       speed: Number(body.speed) || 1,
+      heading: Boolean(body.heading),
     });
   } catch (error) {
     return {

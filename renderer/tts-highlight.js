@@ -72,6 +72,8 @@
     bodyWordLimit: 0,
     generateStartedAt: 0,
     frontMatter: null,
+    headingRanges: [],
+    htmlHeadings: [],
     resumeWaiters: [],
     waitingForAudio: false,
     chunkEnded: false,
@@ -88,6 +90,10 @@
 
   function speechSkip() {
     return global.SpeechSkip || null;
+  }
+
+  function speechHeadings() {
+    return global.SpeechHeadings || null;
   }
 
   function bodyLimit() {
@@ -543,6 +549,34 @@
     return context.decodeAudioData(bytes.buffer.slice(0));
   }
 
+  function padHeadingBuffer(buffer, leadSeconds, trailSeconds) {
+    var lead = Math.max(0, Number(leadSeconds) || 0);
+    var trail = Math.max(0, Number(trailSeconds) || 0);
+    if (!buffer || (!lead && !trail)) return { buffer: buffer, lead: 0 };
+    var context = ensureAudioContext(buffer.sampleRate);
+    var rate = buffer.sampleRate || context.sampleRate || 24000;
+    var leadFrames = Math.round(lead * rate);
+    var trailFrames = Math.round(trail * rate);
+    var padded = context.createBuffer(buffer.numberOfChannels, buffer.length + leadFrames + trailFrames, rate);
+    for (var channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+      padded.getChannelData(channel).set(buffer.getChannelData(channel), leadFrames);
+    }
+    return { buffer: padded, lead: leadFrames / rate };
+  }
+
+  function shiftTimings(timings, leadSeconds) {
+    var lead = Math.max(0, Number(leadSeconds) || 0);
+    if (!lead) return timings || [];
+    return (timings || []).map(function (item) {
+      return {
+        text: item.text,
+        start: (Number(item.start) || 0) + lead,
+        end: (Number(item.end) || 0) + lead,
+        index: item.index,
+      };
+    });
+  }
+
   function playBuffer(buffer, offsetSeconds) {
     stopSource();
     ensureAudioContext(buffer && buffer.sampleRate);
@@ -582,6 +616,49 @@
       : null;
   }
 
+  function refreshHeadingRanges() {
+    var headings = speechHeadings();
+    state.headingRanges = [];
+    if (!headings) return;
+    var source = state.preparedSource || 'pdf';
+    if (source === 'arxiv' && state.htmlHeadings && state.htmlHeadings.length) {
+      if (state.speechWords && state.speechWords.length && state.speechToDisplay && state.speechToDisplay.length) {
+        var speechRanges = headings.findHeadingRangesInWords(state.speechWords, state.htmlHeadings);
+        state.headingRanges = headings.mapSpeechRangesToDisplay(
+          speechRanges,
+          state.speechToDisplay,
+          readableWordCount()
+        );
+      } else {
+        state.headingRanges = headings.findHeadingRangesInWords(state.words, state.htmlHeadings);
+      }
+    }
+    if (!state.headingRanges.length) {
+      state.headingRanges = headings.detectPdfHeadingRanges(state.words);
+    }
+    var limit = readableWordCount();
+    state.headingRanges = (state.headingRanges || []).filter(function (range) {
+      if (!range || range.end <= range.start) return false;
+      if (range.start >= limit) return false;
+      if (state.frontMatter && range.start >= state.frontMatter.titleEnd && range.start < state.frontMatter.abstractIndex) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function headingAt(index) {
+    var headings = speechHeadings();
+    if (!headings || typeof headings.headingRangeAt !== 'function') return null;
+    return headings.headingRangeAt(state.headingRanges, index);
+  }
+
+  function headingStartsAt(index) {
+    var headings = speechHeadings();
+    if (!headings || typeof headings.headingStartsInside !== 'function') return false;
+    return headings.headingStartsInside(state.headingRanges, index);
+  }
+
   function spokenIndex(index, skipAuthors) {
     var next = index || 0;
     if (skipAuthors && state.frontMatter && next >= state.frontMatter.titleEnd && next < state.frontMatter.abstractIndex) {
@@ -607,16 +684,24 @@
     var index = spokenIndex(fromIndex || 0, skipAuthors);
     if (index >= limit) return ranges;
     while (index < limit) {
+      var heading = headingAt(index);
+      if (heading && heading.end > heading.start) {
+        var headingEnd = Math.min(limit, heading.end);
+        ranges.push({ start: heading.start, end: headingEnd, heading: true });
+        index = spokenIndex(headingEnd, skipAuthors);
+        continue;
+      }
       var start = index;
       while (index < limit) {
         var atTitleEnd = skipAuthors && state.frontMatter && index + 1 === state.frontMatter.titleEnd;
-        if (endsSentence(index, limit) || index === limit - 1 || atTitleEnd) {
+        var nextIsHeading = index + 1 < limit && headingStartsAt(index + 1);
+        if (endsSentence(index, limit) || index === limit - 1 || atTitleEnd || nextIsHeading) {
           index += 1;
           break;
         }
         index += 1;
       }
-      ranges.push({ start: start, end: index });
+      ranges.push({ start: start, end: index, heading: false });
       index = spokenIndex(index, skipAuthors);
     }
     return ranges;
@@ -748,13 +833,19 @@
   function loadSpeechSource() {
     state.speechWords = null;
     state.speechToDisplay = null;
+    state.htmlHeadings = [];
     var paper = global.PdfViewer && global.PdfViewer.currentPaper && global.PdfViewer.currentPaper();
     var source = global.ReaderChrome && global.ReaderChrome.ttsSource ? global.ReaderChrome.ttsSource() : 'pdf';
     var apiLib = global.paperReader && global.paperReader.library;
     if (source !== 'arxiv' || !paper || !(paper.hasArxivText || paper.arxivId) || !apiLib || typeof apiLib.readTtsText !== 'function') {
       return Promise.resolve('pdf');
     }
-    return apiLib.readTtsText(paper.id).then(function (text) {
+    var headingsPromise = typeof apiLib.readTtsHeadings === 'function'
+      ? apiLib.readTtsHeadings(paper.id).catch(function () { return []; })
+      : Promise.resolve([]);
+    return Promise.all([apiLib.readTtsText(paper.id), headingsPromise]).then(function (parts) {
+      var text = parts[0];
+      state.htmlHeadings = Array.isArray(parts[1]) ? parts[1] : [];
       var skip = speechSkip();
       var cleaned = skip && typeof skip.stripSpeechText === 'function'
         ? skip.stripSpeechText(text)
@@ -782,7 +873,7 @@
     var tts = api();
     if (!tts) throw new Error('TTS bridge unavailable');
     var provider = currentProvider();
-    var payload = speechPayload(rangeText(range), provider);
+    var payload = speechPayload(rangeText(range), provider, range);
     var result = await tts.synthesize(payload);
     if (!result || result.ok === false) {
       throw new Error((result && result.error) || 'Could not generate audio');
@@ -805,6 +896,16 @@
     }
     var engineDuration = Number(result.duration) || buffer.duration;
     var timings = alignTimingsToRange(range, sourceWords, buffer.duration, engineDuration);
+    if (range && range.heading) {
+      var headings = speechHeadings();
+      var pause = headings && headings.HEADING_PAUSE_SECONDS ? headings.HEADING_PAUSE_SECONDS : 0.4;
+      var padded = padHeadingBuffer(buffer, pause, pause);
+      buffer = padded.buffer;
+      timings = shiftTimings(timings, padded.lead);
+      if (timings.length) {
+        timings[timings.length - 1].end = Math.max(timings[timings.length - 1].end, buffer.duration);
+      }
+    }
     return { buffer: buffer, timings: timings, result: result, range: range };
   }
 
@@ -936,9 +1037,11 @@
     bindWords();
     if (!state.words.length) return false;
     var speechSource = await loadSpeechSource();
+    state.preparedSource = speechSource;
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
     alignSpeechToDisplay();
+    refreshHeadingRanges();
     var ranges = sentenceRanges(0);
     if (!ranges.length) return false;
     var loaded = await store.loadAudio({
@@ -1052,9 +1155,11 @@
       throw new Error('Open a paper first.');
     }
     var speechSource = await loadSpeechSource();
+    state.preparedSource = speechSource;
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
     alignSpeechToDisplay();
+    refreshHeadingRanges();
     var ranges = sentenceRanges(0);
     if (!ranges.length) {
       throw new Error('No words to read');
@@ -1064,7 +1169,6 @@
       return null;
     });
     state.chunkJobs = [];
-    state.preparedSource = speechSource;
     await ensureChunk(0);
     state.preparedKey = currentAudioKey();
     startPreparedPlayback();
@@ -1191,6 +1295,7 @@
         state.bodyWordLimit = bodyLimit();
         refreshFrontMatter();
         alignSpeechToDisplay();
+        refreshHeadingRanges();
         state.ranges = sentenceRanges(startIndex, { skipAuthors: !fromIndex });
         state.chunks = state.ranges.map(function () {
           return null;
@@ -1485,7 +1590,7 @@
     });
   }
 
-  function speechPayload(text, provider) {
+  function speechPayload(text, provider, range) {
     var selected = provider || currentProvider() || 'local';
     var payload = {
       text: text,
@@ -1494,6 +1599,7 @@
       pace: state.pace,
       speed: selected === 'local' ? state.pace : state.pace,
       provider: selected,
+      heading: Boolean(range && range.heading),
     };
     if (selected === 'elevenlabs' || selected === 'gradium') {
       payload.voiceId = state.voice;
@@ -1837,11 +1943,23 @@
       var base = host && host.getBoundingClientRect ? host.getBoundingClientRect().top : 0;
       var height = rect && rect.height ? rect.height : 0;
       var top = height ? rect.top - base : null;
+      var hostSpan = node.parentElement;
+      var hostStyle = hostSpan && hostSpan.getAttribute ? hostSpan.getAttribute('style') || '' : '';
+      var pdfSize = hostStyle.match(/\*\s*([0-9.]+)px/);
+      var fontSize = pdfSize ? Number(pdfSize[1]) : 0;
+      if (!fontSize) {
+        var style = node.ownerDocument && node.ownerDocument.defaultView
+          ? node.ownerDocument.defaultView.getComputedStyle(hostSpan || node)
+          : null;
+        fontSize = style ? parseFloat(style.fontSize) : 0;
+      }
+      if (!fontSize && height) fontSize = height;
       return {
         text: (node.textContent || '').trim(),
         page: node.dataset.page || '',
         top: top,
         height: height,
+        fontSize: fontSize || 0,
       };
     });
     var lineTops = {};
@@ -1857,10 +1975,11 @@
         }
         line = page + ':' + String(bucket.id);
       }
-      return { text: word.text, page: page, line: line };
+      return { text: word.text, page: page, line: line, fontSize: word.fontSize || 0 };
     });
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
+    refreshHeadingRanges();
     nodes.forEach(function (node, index) {
       if (node.dataset.ttsBound === '1') return;
       node.dataset.ttsBound = '1';
@@ -2058,6 +2177,12 @@
     },
     prefs: function () {
       return { engine: state.engine, voice: state.voice, pace: state.pace, speed: state.speed };
+    },
+    headings: function () {
+      return (state.headingRanges || []).slice();
+    },
+    ranges: function () {
+      return (state.ranges || []).slice();
     },
     defaultEngine: DEFAULT_ENGINE,
     defaultVoice: DEFAULT_VOICE,

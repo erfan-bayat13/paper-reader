@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('paperReader', {
     readPdf: (id) => ipcRenderer.invoke('library:read-pdf', id),
     importArxiv: (id) => ipcRenderer.invoke('library:import-arxiv', id),
     readTtsText: (id) => ipcRenderer.invoke('library:read-tts-text', id),
+    readTtsHeadings: (id) => ipcRenderer.invoke('library:read-tts-headings', id),
   },
   annotations: {
     load: () => ipcRenderer.invoke('annotations:load'),
