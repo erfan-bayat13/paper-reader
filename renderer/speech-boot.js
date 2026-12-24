@@ -30,7 +30,7 @@
     global.__speechBootError = String(error && error.stack || error);
     throw error;
   }
-  if (typeof wasm_bindgen.sentenceRanges !== 'function' || typeof wasm_bindgen.findSearchMatches !== 'function' || typeof wasm_bindgen.extractCitationDetails !== 'function' || typeof wasm_bindgen.speechTextKey !== 'function' || typeof wasm_bindgen.toLatex !== 'function') {
+  if (typeof wasm_bindgen.sentenceRanges !== 'function' || typeof wasm_bindgen.findSearchMatches !== 'function' || typeof wasm_bindgen.extractCitationDetails !== 'function' || typeof wasm_bindgen.speechTextKey !== 'function' || typeof wasm_bindgen.toLatex !== 'function' || typeof wasm_bindgen.assignWordLines !== 'function' || typeof wasm_bindgen.filterHeadingRanges !== 'function') {
     throw new Error('Speech planner did not start.');
   }
 
@@ -55,6 +55,8 @@
     headingStartsInside: wasm_bindgen.headingStartsInside,
     headingPace: wasm_bindgen.headingPace,
     bodyFontSize: wasm_bindgen.bodyFontSize,
+    assignWordLines: wasm_bindgen.assignWordLines,
+    filterHeadingRanges: wasm_bindgen.filterHeadingRanges,
   };
   global.SpeechPlan = {
     sentenceRanges: wasm_bindgen.sentenceRanges,
@@ -69,6 +71,8 @@
     speechTextKey: wasm_bindgen.speechTextKey,
     settingsFingerprint: wasm_bindgen.settingsFingerprint,
     rangeSpeechText: wasm_bindgen.rangeSpeechText,
+    shiftTimings: wasm_bindgen.shiftTimings,
+    paceRange: wasm_bindgen.paceRange,
   };
   global.SpeechPlayback = {
     begin: wasm_bindgen.playbackBegin,

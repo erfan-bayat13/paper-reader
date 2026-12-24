@@ -1,6 +1,11 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::OnceLock;
+
+fn cached_regex(lock: &'static OnceLock<Regex>, pattern: &'static str) -> &'static Regex {
+    lock.get_or_init(|| Regex::new(pattern).expect("speech pattern"))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SpeechWord {
@@ -117,14 +122,16 @@ fn previous_ends_unit(words: &[SpeechWord], index: usize) -> bool {
     }
     let prev = token_text(&words[index - 1]);
     let prev_norm = normalize_token(&words[index - 1]);
-    let ends = Regex::new(r#"[.!?]["')\]]?$"#).unwrap();
-    if ends.is_match(prev) {
+    static ENDS: OnceLock<Regex> = OnceLock::new();
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    static INITIAL: OnceLock<Regex> = OnceLock::new();
+    if cached_regex(&ENDS, r#"[.!?]["')\]]?$"#).is_match(prev) {
         return true;
     }
-    if Regex::new(r"^\d+(\.\d+)*$").unwrap().is_match(&prev_norm) {
+    if cached_regex(&NUMBER, r"^\d+(\.\d+)*$").is_match(&prev_norm) {
         return true;
     }
-    Regex::new(r"^[A-Z]$").unwrap().is_match(&prev_norm)
+    cached_regex(&INITIAL, r"^[A-Z]$").is_match(&prev_norm)
 }
 
 fn starts_new_page(words: &[SpeechWord], index: usize) -> bool {
@@ -417,7 +424,8 @@ fn is_abstract_heading(words: &[SpeechWord], index: usize) -> bool {
         let (line, _) = line_words(words, index, words.len());
         return line.len() <= 3;
     }
-    if index > 0 && Regex::new(r"^[a-z]+$").unwrap().is_match(token_text(&words[index - 1])) {
+    static LOWER: OnceLock<Regex> = OnceLock::new();
+    if index > 0 && cached_regex(&LOWER, r"^[a-z]+$").is_match(token_text(&words[index - 1])) {
         return false;
     }
     true
@@ -433,17 +441,22 @@ fn is_lower_word(text: &str) -> bool {
 }
 
 fn is_name_token(text: &str) -> bool {
-    Regex::new(r"^[A-Z]\.$").unwrap().is_match(text)
-        || Regex::new(r"^[A-Z][A-Za-z'’\-]+,?$").unwrap().is_match(text)
+    static INITIAL: OnceLock<Regex> = OnceLock::new();
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    cached_regex(&INITIAL, r"^[A-Z]\.$").is_match(text)
+        || cached_regex(&NAME, r"^[A-Z][A-Za-z'’\-]+,?$").is_match(text)
 }
 
 fn is_front_matter_word(text: &str) -> bool {
+    static FRONT: OnceLock<Regex> = OnceLock::new();
     let norm = text
         .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
         .to_lowercase();
-    Regex::new(r"^(affiliation|email|university|institute|department|college|laboratory|correspondence|faculty|proceedings|preprint|conference|workshop|symposium|journal)$")
-        .unwrap()
-        .is_match(&norm)
+    cached_regex(
+        &FRONT,
+        r"^(affiliation|email|university|institute|department|college|laboratory|correspondence|faculty|proceedings|preprint|conference|workshop|symposium|journal)$",
+    )
+    .is_match(&norm)
 }
 
 fn name_run_length(words: &[SpeechWord], start: usize, end: usize) -> usize {
@@ -463,7 +476,8 @@ fn saw_lower_before(words: &[SpeechWord], index: usize) -> bool {
 
 fn hard_front_matter_at(words: &[SpeechWord], index: usize) -> bool {
     let text = token_text(&words[index]);
-    Regex::new(r"^[A-Z]\.$").unwrap().is_match(text)
+    static INITIAL: OnceLock<Regex> = OnceLock::new();
+    cached_regex(&INITIAL, r"^[A-Z]\.$").is_match(text)
         || text.contains('@')
         || is_front_matter_word(text)
         || (text.ends_with(',') && text.chars().next().map(|ch| ch.is_ascii_uppercase()).unwrap_or(false))
@@ -513,7 +527,8 @@ fn line_looks_like_front_matter(words: &[SpeechWord]) -> bool {
     if joined.contains('@') {
         return true;
     }
-    if texts.iter().any(|text| Regex::new(r"^[A-Z]\.$").unwrap().is_match(text) || is_front_matter_word(text)) {
+    static INITIAL: OnceLock<Regex> = OnceLock::new();
+    if texts.iter().any(|text| cached_regex(&INITIAL, r"^[A-Z]\.$").is_match(text) || is_front_matter_word(text)) {
         return true;
     }
     let lower = texts.iter().filter(|text| is_lower_word(text)).count();
@@ -533,7 +548,8 @@ fn front_matter_cut(words: &[SpeechWord], continued: bool) -> usize {
             && words.len() <= 3
             && !words.iter().any(|word| {
                 let text = token_text(word);
-                Regex::new(r"^[A-Z]\.$").unwrap().is_match(text)
+                static INITIAL: OnceLock<Regex> = OnceLock::new();
+                cached_regex(&INITIAL, r"^[A-Z]\.$").is_match(text)
                     || text.contains('@')
                     || is_front_matter_word(text)
                     || text.ends_with(',')
@@ -561,7 +577,8 @@ fn front_matter_cut(words: &[SpeechWord], continued: bool) -> usize {
 
 fn ends_open_title(line: &[SpeechWord]) -> bool {
     let last = line.last().map(token_text).unwrap_or("");
-    if Regex::new(r"[-–:,]$").unwrap().is_match(last) {
+    static TRAIL: OnceLock<Regex> = OnceLock::new();
+    if cached_regex(&TRAIL, r"[-–:,]$").is_match(last) {
         return true;
     }
     let norm = last
@@ -637,7 +654,8 @@ fn looks_like_body_start(words: &[SpeechWord], index: usize) -> bool {
         return true;
     }
     let text = token_text(&words[index]);
-    if Regex::new(r"^\d+(\.\d+)*$").unwrap().is_match(&normalize_token(&words[index])) {
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    if cached_regex(&NUMBER, r"^\d+(\.\d+)*$").is_match(&normalize_token(&words[index])) {
         return true;
     }
     if text.is_empty() || is_lower_word(text) || hard_front_matter_at(words, index) || text.contains('@') {
@@ -778,16 +796,16 @@ pub fn strip_front_matter_speech_text(text: &str) -> String {
 }
 
 pub fn ends_spoken_sentence(text: &str, next_text: &str) -> bool {
-    if !Regex::new(r#"[.!?]["')\]]?$"#).unwrap().is_match(text) {
+    static ENDS: OnceLock<Regex> = OnceLock::new();
+    static INITIAL: OnceLock<Regex> = OnceLock::new();
+    static ABBREV: OnceLock<Regex> = OnceLock::new();
+    if !cached_regex(&ENDS, r#"[.!?]["')\]]?$"#).is_match(text) {
         return false;
     }
-    if Regex::new(r"^[A-Z]\.$").unwrap().is_match(text) {
+    if cached_regex(&INITIAL, r"^[A-Z]\.$").is_match(text) {
         return false;
     }
-    if Regex::new(r"(?i)^(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|vs|etc|al|Fig|Eq|No|St)\.$")
-        .unwrap()
-        .is_match(text)
-    {
+    if cached_regex(&ABBREV, r"(?i)^(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|vs|etc|al|Fig|Eq|No|St)\.$").is_match(text) {
         return false;
     }
     if !next_text.is_empty() && next_text.chars().next().map(|ch| ch.is_ascii_lowercase()).unwrap_or(false) {

@@ -10,14 +10,15 @@ mod speech_skip;
 use playback::Playback;
 use std::cell::RefCell;
 use speech_headings::{
-    body_font_size, detect_pdf_heading_ranges, find_heading_ranges_in_words, heading_pace,
-    heading_range_at, heading_starts_inside, map_speech_ranges_to_display, HeadingRange,
-    HEADING_PACE_SCALE, HEADING_PAUSE_SECONDS,
+    assign_word_lines, body_font_size, detect_pdf_heading_ranges, filter_heading_ranges,
+    find_heading_ranges_in_words, heading_pace, heading_range_at, heading_starts_inside,
+    map_speech_ranges_to_display, HeadingRange, MeasuredWord, HEADING_PACE_SCALE,
+    HEADING_PAUSE_SECONDS,
 };
 use speech_plan::{
     align_speech_to_display, align_timings_to_range, chunk_index_for_word, index_for_time,
-    next_word_change, offset_for_word, sentence_ranges, speech_index_for_display, RangeTiming,
-    SentenceRange, TimedWord,
+    next_word_change, offset_for_word, pace_range, sentence_ranges, shift_timings,
+    speech_index_for_display, RangeTiming, SentenceRange, TimedWord,
 };
 use speech_skip::{
     body_word_count, ends_spoken_sentence, front_matter_range, skip_front_matter_words,
@@ -178,6 +179,40 @@ pub fn heading_pause_seconds() -> f64 {
 #[wasm_bindgen(js_name = headingPaceScale)]
 pub fn heading_pace_scale() -> f64 {
     HEADING_PACE_SCALE
+}
+
+#[wasm_bindgen(js_name = assignWordLines)]
+pub fn assign_word_lines_js(words_js: JsValue) -> JsValue {
+    let measured: Vec<MeasuredWord> = serde_wasm_bindgen::from_value(words_js).unwrap_or_default();
+    to_js(&assign_word_lines(&measured))
+}
+
+#[wasm_bindgen(js_name = filterHeadingRanges)]
+pub fn filter_heading_ranges_js(ranges_js: JsValue, limit: usize, front_js: JsValue) -> JsValue {
+    let ranges: Vec<HeadingRange> = serde_wasm_bindgen::from_value(ranges_js).unwrap_or_default();
+    let front: Option<FrontMatterRange> = serde_wasm_bindgen::from_value(front_js).ok().flatten();
+    to_js(&filter_heading_ranges(&ranges, limit, front.as_ref()))
+}
+
+#[wasm_bindgen(js_name = shiftTimings)]
+pub fn shift_timings_js(timings_js: JsValue, lead_seconds: f64) -> JsValue {
+    let timings: Vec<RangeTiming> = serde_wasm_bindgen::from_value(timings_js).unwrap_or_default();
+    to_js(&shift_timings(&timings, lead_seconds))
+}
+
+#[derive(serde::Serialize)]
+struct PaceRange {
+    min: f64,
+    max: f64,
+    step: f64,
+}
+
+#[wasm_bindgen(js_name = paceRange)]
+pub fn pace_range_js(provider: &str, engine: &str) -> JsValue {
+    match pace_range(provider, engine) {
+        Some((min, max, step)) => to_js(&PaceRange { min, max, step }),
+        None => JsValue::NULL,
+    }
 }
 
 #[wasm_bindgen(js_name = sentenceRanges)]

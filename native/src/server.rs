@@ -13,9 +13,28 @@ use crate::voices;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{oneshot, Mutex};
+
+static KOKORO_WARM_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn start_kokoro_warm(paths: &RuntimePaths) {
+    if KOKORO_WARM_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let warm_paths = paths.clone();
+    tokio::task::spawn_blocking(move || {
+        let models = crate::paths::resolve_models_dir(&warm_paths);
+        let app_root = [&warm_paths.app_root, &warm_paths.resources, &warm_paths.user_data]
+            .into_iter()
+            .find(|root| crate::kokoro::kokoro_runtime_ready(root, &models))
+            .cloned()
+            .unwrap_or_else(|| warm_paths.app_root.clone());
+        let _ = crate::kokoro::warm_kokoro(&app_root, &models);
+    });
+}
 
 pub async fn run_server() -> Result<(), String> {
     let paths = RuntimePaths::from_env();
@@ -30,17 +49,6 @@ pub async fn run_server() -> Result<(), String> {
         crypto_next: Mutex::new(1),
         install_busy: Mutex::new(false),
         stdout: Mutex::new(tokio::io::stdout()),
-    });
-
-    let warm_paths = paths.clone();
-    tokio::task::spawn_blocking(move || {
-        let models = crate::paths::resolve_models_dir(&warm_paths);
-        let app_root = [&warm_paths.app_root, &warm_paths.resources, &warm_paths.user_data]
-            .into_iter()
-            .find(|root| crate::kokoro::kokoro_runtime_ready(root, &models))
-            .cloned()
-            .unwrap_or_else(|| warm_paths.app_root.clone());
-        let _ = crate::kokoro::warm_kokoro(&app_root, &models);
     });
 
     let stdin = BufReader::new(tokio::io::stdin());
@@ -151,7 +159,10 @@ async fn handle(state: &AppState, method: &str, params: Value) -> Result<Value, 
             let gradium = secrets["tts"]["providers"]["gradium"]["key"].as_str().unwrap_or("");
             Ok(voices::catalog(!eleven.is_empty() || std::env::var("ELEVENLABS_API_KEY").is_ok(), !gradium.is_empty() || std::env::var("GRADIUM_API_KEY").is_ok()))
         }
-        "tts:status" => Ok(inspect_local_speech(&state.paths).await),
+        "tts:status" => {
+            start_kokoro_warm(&state.paths);
+            Ok(inspect_local_speech(&state.paths).await)
+        }
         "tts:setup" => {
             let mut busy = state.install_busy.lock().await;
             if *busy {

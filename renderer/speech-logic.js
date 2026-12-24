@@ -33,6 +33,16 @@ let wasm_bindgen = (function(exports) {
 
     /**
      * @param {any} words_js
+     * @returns {any}
+     */
+    function assignWordLines(words_js) {
+        const ret = wasm.assignWordLines(words_js);
+        return ret;
+    }
+    exports.assignWordLines = assignWordLines;
+
+    /**
+     * @param {any} words_js
      * @returns {number}
      */
     function bodyFontSize(words_js) {
@@ -103,6 +113,18 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.extractCitationDetails = extractCitationDetails;
+
+    /**
+     * @param {any} ranges_js
+     * @param {number} limit
+     * @param {any} front_js
+     * @returns {any}
+     */
+    function filterHeadingRanges(ranges_js, limit, front_js) {
+        const ret = wasm.filterHeadingRanges(ranges_js, limit, front_js);
+        return ret;
+    }
+    exports.filterHeadingRanges = filterHeadingRanges;
 
     /**
      * @param {any} words_js
@@ -286,6 +308,28 @@ let wasm_bindgen = (function(exports) {
     exports.offsetForWord = offsetForWord;
 
     /**
+     * @param {string} provider
+     * @param {string} engine
+     * @returns {any}
+     */
+    function paceRange(provider, engine) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.paceRange(ptr0, len0, ptr1, len1);
+        return ret;
+    }
+    exports.paceRange = paceRange;
+
+    /**
      * @param {string} text
      * @returns {any}
      */
@@ -459,6 +503,17 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.settingsFingerprint = settingsFingerprint;
+
+    /**
+     * @param {any} timings_js
+     * @param {number} lead_seconds
+     * @returns {any}
+     */
+    function shiftTimings(timings_js, lead_seconds) {
+        const ret = wasm.shiftTimings(timings_js, lead_seconds);
+        return ret;
+    }
+    exports.shiftTimings = shiftTimings;
 
     /**
      * @param {any} words_js

@@ -30,6 +30,39 @@ pub struct RangeTiming {
     pub index: usize,
 }
 
+pub fn shift_timings(timings: &[RangeTiming], lead_seconds: f64) -> Vec<RangeTiming> {
+    let lead = if lead_seconds.is_finite() && lead_seconds > 0.0 {
+        lead_seconds
+    } else {
+        0.0
+    };
+    if lead == 0.0 {
+        return timings.to_vec();
+    }
+    timings
+        .iter()
+        .map(|item| RangeTiming {
+            text: item.text.clone(),
+            start: item.start + lead,
+            end: item.end + lead,
+            index: item.index,
+        })
+        .collect()
+}
+
+pub fn pace_range(provider: &str, engine: &str) -> Option<(f64, f64, f64)> {
+    if provider == "elevenlabs" {
+        return Some((0.7, 1.2, 0.05));
+    }
+    if provider == "openai" || provider == "custom" {
+        return Some((0.5, 2.0, 0.05));
+    }
+    if provider == "gradium" || (provider == "local" && engine == "kokoro") {
+        return Some((0.5, 2.0, 0.05));
+    }
+    None
+}
+
 fn normalize_spoken_token(value: &str) -> String {
     value
         .to_lowercase()

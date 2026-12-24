@@ -1,6 +1,12 @@
 use crate::speech_skip::{normalize_token, SpeechWord};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+fn cached_regex(lock: &'static OnceLock<Regex>, pattern: &'static str) -> &'static Regex {
+    lock.get_or_init(|| Regex::new(pattern).expect("heading pattern"))
+}
 
 pub const HEADING_PAUSE_SECONDS: f64 = 0.4;
 pub const HEADING_PACE_SCALE: f64 = 0.85;
@@ -107,21 +113,26 @@ fn looks_like_author_line(words: &[SpeechWord]) -> bool {
     if joined.contains('@') {
         return true;
     }
-    Regex::new(r"(?i)\b(affiliation|email|university|institute|department|college|laboratory|correspondence|preprint)\b")
-        .unwrap()
-        .is_match(&joined)
+    static AUTHOR: OnceLock<Regex> = OnceLock::new();
+    cached_regex(
+        &AUTHOR,
+        r"(?i)\b(affiliation|email|university|institute|department|college|laboratory|correspondence|preprint)\b",
+    )
+    .is_match(&joined)
 }
 
 fn numbered_heading(text: &str) -> bool {
-    Regex::new(r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\s+[A-Za-z]")
-        .unwrap()
-        .is_match(text.trim())
+    static NUMBERED: OnceLock<Regex> = OnceLock::new();
+    cached_regex(&NUMBERED, r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\s+[A-Za-z]").is_match(text.trim())
 }
 
 fn named_heading(text: &str) -> bool {
-    Regex::new(r"(?i)^(abstract|introduction|related work|background|preliminaries|method|methods|approach|model|experiments?|results?|evaluation|discussion|conclusion|conclusions|references|bibliography|acknowledgements?|acknowledgments?)$")
-        .unwrap()
-        .is_match(text.trim().trim_end_matches(':').trim())
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    cached_regex(
+        &NAMED,
+        r"(?i)^(abstract|introduction|related work|background|preliminaries|method|methods|approach|model|experiments?|results?|evaluation|discussion|conclusion|conclusions|references|bibliography|acknowledgements?|acknowledgments?)$",
+    )
+    .is_match(text.trim().trim_end_matches(':').trim())
 }
 
 fn letter_count(text: &str) -> usize {
@@ -137,13 +148,12 @@ fn title_like_line(words: &[SpeechWord]) -> bool {
     if texts.is_empty() {
         return false;
     }
+    static SMALL: OnceLock<Regex> = OnceLock::new();
+    let small = cached_regex(&SMALL, r"(?i)^(?:a|an|the|of|for|and|or|to|in|on|with|from|by)$");
     let lower = texts
         .iter()
         .filter(|text| {
-            text.chars().next().map(|ch| ch.is_ascii_lowercase()).unwrap_or(false)
-                && !Regex::new(r"(?i)^(?:a|an|the|of|for|and|or|to|in|on|with|from|by)$")
-                    .unwrap()
-                    .is_match(text)
+            text.chars().next().map(|ch| ch.is_ascii_lowercase()).unwrap_or(false) && !small.is_match(text)
         })
         .count();
     lower <= 1.max(texts.len() * 34 / 100)
@@ -157,10 +167,12 @@ fn line_looks_like_heading(words: &[SpeechWord], body_size: f64) -> bool {
     if text.is_empty() || letter_count(&text) < 3 {
         return false;
     }
-    if text.contains('%') || Regex::new(r"^\d{4}\b").unwrap().is_match(&text) {
+    static YEAR: OnceLock<Regex> = OnceLock::new();
+    static SENTENCE_END: OnceLock<Regex> = OnceLock::new();
+    if text.contains('%') || cached_regex(&YEAR, r"^\d{4}\b").is_match(&text) {
         return false;
     }
-    if Regex::new(r#"[.!?]["')\]]?$"#).unwrap().is_match(&text) && !numbered_heading(&text) && !named_heading(&text) {
+    if cached_regex(&SENTENCE_END, r#"[.!?]["')\]]?$"#).is_match(&text) && !numbered_heading(&text) && !named_heading(&text) {
         return false;
     }
     let sizes: Vec<f64> = words.iter().map(font_size_of).filter(|size| *size > 0.0).collect();
@@ -172,7 +184,8 @@ fn line_looks_like_heading(words: &[SpeechWord], body_size: f64) -> bool {
     if named_heading(&text) && words.len() <= 4 {
         return true;
     }
-    larger && words.len() >= 2 && words.len() <= 12 && title_like_line(words) && !Regex::new(r"[.!?].+\S").unwrap().is_match(&text)
+    static INNER_STOP: OnceLock<Regex> = OnceLock::new();
+    larger && words.len() >= 2 && words.len() <= 12 && title_like_line(words) && !cached_regex(&INNER_STOP, r"[.!?].+\S").is_match(&text)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -302,4 +315,74 @@ pub fn heading_pace(pace: f64, min: f64, max: f64) -> f64 {
     let body = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
     let next = body * HEADING_PACE_SCALE;
     next.max(min).min(max)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MeasuredWord {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub page: String,
+    #[serde(default)]
+    pub top: Option<f64>,
+    #[serde(default)]
+    pub height: f64,
+    #[serde(default, rename = "fontSize")]
+    pub font_size: f64,
+}
+
+pub fn assign_word_lines(words: &[MeasuredWord]) -> Vec<SpeechWord> {
+    let mut line_tops: HashMap<String, (f64, usize)> = HashMap::new();
+    words
+        .iter()
+        .map(|word| {
+            let page = word.page.clone();
+            let mut line = format!("{page}:none");
+            if let Some(top) = word.top {
+                let height = if word.height != 0.0 { word.height } else { 12.0 };
+                let tolerance = 3.0_f64.max(height * 0.45);
+                let next_id = line_tops.get(&page).map(|bucket| bucket.1 + 1).unwrap_or(0);
+                let start_new = match line_tops.get(&page) {
+                    Some(bucket) => (top - bucket.0).abs() > tolerance,
+                    None => true,
+                };
+                if start_new {
+                    line_tops.insert(page.clone(), (top, next_id));
+                }
+                let id = line_tops.get(&page).map(|bucket| bucket.1).unwrap_or(0);
+                line = format!("{page}:{id}");
+            }
+            SpeechWord {
+                text: word.text.clone(),
+                page: Some(serde_json::Value::String(page)),
+                line: Some(serde_json::Value::String(line)),
+                font_size: Some(if word.font_size != 0.0 { word.font_size } else { 0.0 }),
+            }
+        })
+        .collect()
+}
+
+pub fn filter_heading_ranges(
+    ranges: &[HeadingRange],
+    limit: usize,
+    front: Option<&crate::speech_skip::FrontMatterRange>,
+) -> Vec<HeadingRange> {
+    ranges
+        .iter()
+        .filter(|range| {
+            if range.end <= range.start {
+                return false;
+            }
+            if range.start >= limit {
+                return false;
+            }
+            if let Some(front) = front {
+                if range.start >= front.title_end && range.start < front.abstract_index {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .collect()
 }

@@ -582,16 +582,11 @@
   }
 
   function shiftTimings(timings, leadSeconds) {
-    var lead = Math.max(0, Number(leadSeconds) || 0);
-    if (!lead) return timings || [];
-    return (timings || []).map(function (item) {
-      return {
-        text: item.text,
-        start: (Number(item.start) || 0) + lead,
-        end: (Number(item.end) || 0) + lead,
-        index: item.index,
-      };
-    });
+    var plan = speechPlan();
+    if (plan && typeof plan.shiftTimings === 'function') {
+      return plan.shiftTimings(timings || [], leadSeconds) || [];
+    }
+    return timings || [];
   }
 
   function playBuffer(buffer, offsetSeconds) {
@@ -656,14 +651,11 @@
       state.headingRanges = headings.detectPdfHeadingRanges(state.words);
     }
     var limit = readableWordCount();
-    state.headingRanges = (state.headingRanges || []).filter(function (range) {
-      if (!range || range.end <= range.start) return false;
-      if (range.start >= limit) return false;
-      if (state.frontMatter && range.start >= state.frontMatter.titleEnd && range.start < state.frontMatter.abstractIndex) {
-        return false;
-      }
-      return true;
-    });
+    if (typeof headings.filterHeadingRanges === 'function') {
+      state.headingRanges = headings.filterHeadingRanges(state.headingRanges || [], limit, state.frontMatter) || [];
+    } else {
+      state.headingRanges = [];
+    }
   }
 
   function sentenceRanges(fromIndex, options) {
@@ -1415,12 +1407,9 @@
   }
 
   function paceRange(provider) {
-    if (provider === 'elevenlabs') return { min: 0.7, max: 1.2, step: 0.05 };
-    if (provider === 'openai' || provider === 'custom') return { min: 0.5, max: 2, step: 0.05 };
-    if (provider === 'gradium' || (provider === 'local' && state.engine === 'kokoro')) {
-      return { min: 0.5, max: 2, step: 0.05 };
-    }
-    return null;
+    var plan = speechPlan();
+    if (!plan || typeof plan.paceRange !== 'function') return null;
+    return plan.paceRange(provider || '', state.engine || '') || null;
   }
 
   function clamp(value, min, max, fallback) {
@@ -1861,21 +1850,12 @@
         fontSize: fontSize || 0,
       };
     });
-    var lineTops = {};
-    state.words = measured.map(function (word) {
-      var page = word.page || '';
-      var line = page + ':none';
-      if (word.top != null) {
-        var bucket = lineTops[page];
-        var tolerance = Math.max(3, (word.height || 12) * 0.45);
-        if (!bucket || Math.abs(word.top - bucket.top) > tolerance) {
-          bucket = { top: word.top, id: (bucket ? bucket.id + 1 : 0) };
-          lineTops[page] = bucket;
-        }
-        line = page + ':' + String(bucket.id);
-      }
-      return { text: word.text, page: page, line: line, fontSize: word.fontSize || 0 };
-    });
+    var headingsApi = speechHeadings();
+    if (headingsApi && typeof headingsApi.assignWordLines === 'function') {
+      state.words = headingsApi.assignWordLines(measured) || [];
+    } else {
+      state.words = [];
+    }
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
     refreshHeadingRanges();
