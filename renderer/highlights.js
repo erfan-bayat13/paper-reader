@@ -80,6 +80,12 @@
     state.editingId = null;
   }
 
+  function dismissSelection() {
+    var selection = global.getSelection && global.getSelection();
+    if (selection && selection.rangeCount) selection.removeAllRanges();
+    hidePalette();
+  }
+
   function placePalette(rect) {
     var palette = ui.palette;
     if (!palette) return;
@@ -500,6 +506,7 @@
       return state.color;
     },
     resolveColor: normalizeColor,
+    dismissSelection: dismissSelection,
     selectedText: selectedText,
     toLatex: toLatex,
     copyLatexFromSelection: copyLatexFromSelection,

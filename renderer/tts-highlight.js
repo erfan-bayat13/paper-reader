@@ -979,6 +979,17 @@
     return 0;
   }
 
+  function clearJumpSelection() {
+    if (global.PaperHighlights && typeof global.PaperHighlights.dismissSelection === 'function') {
+      global.PaperHighlights.dismissSelection();
+    } else {
+      var selection = global.getSelection && global.getSelection();
+      if (selection && selection.rangeCount) selection.removeAllRanges();
+    }
+    var toolbar = global.document.getElementById('passage-comment-toolbar');
+    if (toolbar) toolbar.hidden = true;
+  }
+
   async function jumpToWord(index) {
     var wordIndex = Math.max(0, Number(index) || 0);
     bindWords();
@@ -992,11 +1003,13 @@
       return;
     }
     if (!state.ranges.length || !preparedAudioReady()) {
+      if (state.generating) return;
       startReading(wordIndex);
       return;
     }
     var chunkIndex = chunkIndexForWord(wordIndex);
     if (chunkIndex < 0) {
+      if (state.generating) return;
       startReading(wordIndex);
       return;
     }
@@ -1005,6 +1018,7 @@
     state.playId += 1;
     var playId = state.playId;
     state.playFrom = playFrom;
+    highlightIndex(wordIndex);
     try {
       var chunk = state.chunks[chunkIndex] || (await ensureChunk(chunkIndex));
       if (playId !== state.playId) return;
@@ -1470,9 +1484,15 @@
     nodes.forEach(function (node, index) {
       if (node.dataset.ttsBound === '1') return;
       node.dataset.ttsBound = '1';
+      node.addEventListener('mousedown', function (event) {
+        if (event.detail > 1) event.preventDefault();
+      });
       node.addEventListener('dblclick', function (event) {
         event.preventDefault();
+        clearJumpSelection();
         jumpToWord(index);
+        global.setTimeout(clearJumpSelection, 0);
+        global.setTimeout(clearJumpSelection, 50);
       });
     });
     state.boundCount = nodes.length;
