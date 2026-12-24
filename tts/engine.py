@@ -48,8 +48,11 @@ _pocket_states: dict[str, object] = {}
 
 
 def _reply(payload: dict) -> None:
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        raise SystemExit(0)
 
 
 def _mono_float(samples) -> np.ndarray:
@@ -392,24 +395,32 @@ def handle(message: dict) -> dict:
 
 
 def main() -> None:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        request_id = None
-        try:
-            message = json.loads(line)
-            request_id = message.get("id")
-            _reply(handle(message))
-        except Exception as error:
-            _reply(
-                {
-                    "id": request_id,
-                    "ok": False,
-                    "error": str(error),
-                    "detail": traceback.format_exc(limit=4),
-                }
-            )
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            request_id = None
+            try:
+                message = json.loads(line)
+                request_id = message.get("id")
+                _reply(handle(message))
+            except BrokenPipeError:
+                return
+            except Exception as error:
+                try:
+                    _reply(
+                        {
+                            "id": request_id,
+                            "ok": False,
+                            "error": str(error),
+                            "detail": traceback.format_exc(limit=4),
+                        }
+                    )
+                except BrokenPipeError:
+                    return
+    except BrokenPipeError:
+        return
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@
     "tts:setup": "node scripts/setup-tts.js",
     "test:tts": "node scripts/run-tts-tests.js",
     "test:speech": "node scripts/test-speech-requests.js",
+    "test:pipe": "node scripts/test-core-pipe.js",
+    "test:gradium-stream": "node scripts/test-gradium-stream.js",
     "test:skip": "cargo test --manifest-path native/Cargo.toml --test speech_skip",
     "test:headings": "node scripts/test-speech-headings.js",
     "test:cache": "node scripts/test-speech-cache.js",
