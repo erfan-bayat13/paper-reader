@@ -96,6 +96,10 @@
     return global.SpeechHeadings || null;
   }
 
+  function speechPlan() {
+    return global.SpeechPlan || null;
+  }
+
   function bodyLimit() {
     var skip = speechSkip();
     if (skip && typeof skip.bodyWordCount === 'function') {
@@ -105,7 +109,11 @@
   }
 
   function readableWordCount() {
-    return state.bodyWordLimit || bodyLimit() || state.words.length;
+    var plan = speechPlan();
+    if (!plan || typeof plan.readableWordCount !== 'function') {
+      return state.bodyWordLimit || bodyLimit() || state.words.length;
+    }
+    return plan.readableWordCount(state.bodyWordLimit || 0, bodyLimit() || 0, state.words.length);
   }
 
   function viewerEl() {
@@ -128,29 +136,15 @@
     return 'default';
   }
 
-  function hashText(text) {
-    var source = String(text || '');
-    var hash = 2166136261;
-    for (var i = 0; i < source.length; i++) {
-      hash ^= source.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16) + ':' + source.length;
-  }
-
   function speechTextKey() {
-    if (state.speechWords && state.speechWords.length) {
-      return 'arxiv:' + hashText(state.speechWords.join(' '));
-    }
-    var spoken = [];
-    var limit = readableWordCount();
-    for (var i = 0; i < limit; i++) {
-      if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
-        continue;
-      }
-      spoken.push((state.words[i] && state.words[i].text) || '');
-    }
-    return 'pdf:' + hashText(spoken.join(' '));
+    var plan = speechPlan();
+    if (!plan || typeof plan.speechTextKey !== 'function') return '';
+    return plan.speechTextKey(
+      state.words || [],
+      state.speechWords || [],
+      readableWordCount(),
+      state.frontMatter
+    );
   }
 
   function currentSpeechSettings() {
@@ -160,14 +154,22 @@
       voice: state.voice || '',
       pace: state.pace,
       speed: state.speed,
-      source: state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf',
+      source: playbackSource(),
       textKey: speechTextKey(),
     };
   }
 
   function currentSettingsFingerprint() {
     var settings = currentSpeechSettings();
-    return [settings.provider, settings.engine, settings.voice, String(settings.pace), settings.source].join('|');
+    var plan = speechPlan();
+    if (!plan || typeof plan.settingsFingerprint !== 'function') return '';
+    return plan.settingsFingerprint(
+      settings.provider,
+      settings.engine,
+      settings.voice,
+      String(settings.pace),
+      settings.source
+    );
   }
 
   function rememberPaperId() {
@@ -192,16 +194,26 @@
     if (active) setStatus('Generating audio');
   }
 
+  function playbackSource() {
+    var plan = speechPlan();
+    var count = state.speechWords && state.speechWords.length ? state.speechWords.length : 0;
+    if (!plan || typeof plan.playbackSource !== 'function') return count ? 'arxiv' : 'pdf';
+    return plan.playbackSource(count);
+  }
+
   function currentAudioKey() {
-    return [
+    var plan = speechPlan();
+    var parts = [
       currentProvider(),
       state.engine || DEFAULT_ENGINE,
       state.voice || '',
       String(state.pace),
       String(state.words.length),
-      state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf',
+      playbackSource(),
       speechTextKey(),
-    ].join('|');
+    ];
+    if (!plan || typeof plan.audioKey !== 'function') return parts.join('|');
+    return plan.audioKey(parts[0], parts[1], parts[2], parts[3], state.words.length, parts[5], parts[6]);
   }
 
   function preparedAudioReady() {
@@ -233,9 +245,19 @@
   }
 
   function currentWordIndex() {
-    if (state.activeIndex >= 0) return state.activeIndex;
-    if (state.savedPosition && !state.savedPosition.finished) return state.savedPosition.wordIndex || 0;
-    return 0;
+    var plan = speechPlan();
+    var saved = state.savedPosition;
+    if (!plan || typeof plan.restoredWordIndex !== 'function') {
+      if (state.activeIndex >= 0) return state.activeIndex;
+      if (saved && !saved.finished) return saved.wordIndex || 0;
+      return 0;
+    }
+    return plan.restoredWordIndex(
+      state.activeIndex,
+      Boolean(saved),
+      Boolean(saved && saved.finished),
+      saved ? Number(saved.wordIndex) : 0
+    );
   }
 
   function persistPosition(finished) {
@@ -266,7 +288,10 @@
 
   function schedulePersistPosition() {
     if (state.persistTimer) return;
-    var wait = Math.max(0, 1500 - (Date.now() - (state.lastPersistAt || 0)));
+    var plan = speechPlan();
+    var wait = plan && typeof plan.persistDelayMs === 'function'
+      ? plan.persistDelayMs(Date.now(), state.lastPersistAt || 0)
+      : Math.max(0, 1500 - (Date.now() - (state.lastPersistAt || 0)));
     state.persistTimer = global.setTimeout(function () {
       state.persistTimer = 0;
       if (state.playing || state.paused || state.activeIndex >= 0) persistPosition(false);
@@ -306,27 +331,31 @@
 
   function playbackTargetFromPosition() {
     var position = state.savedPosition;
-    if (!position || position.finished || !state.ranges.length) {
+    var plan = speechPlan();
+    if (!plan || typeof plan.savedPlaybackTarget !== 'function') {
       return { chunkIndex: 0, offset: 0, wordIndex: 0 };
     }
-    var wordIndex = Math.max(0, Number(position.wordIndex) || 0);
-    if (wordIndex >= readableWordCount()) {
-      return { chunkIndex: 0, offset: 0, wordIndex: 0 };
-    }
-    var chunkIndex = chunkIndexForWord(wordIndex);
-    if (chunkIndex < 0) chunkIndex = 0;
-    var sameAudio =
-      position.settings &&
-      position.settings.provider === currentProvider() &&
-      position.settings.engine === (state.engine || DEFAULT_ENGINE) &&
-      position.settings.voice === (state.voice || '') &&
-      Number(position.settings.pace) === Number(state.pace) &&
-      (position.settings.source || 'pdf') === (state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf');
-    var offset = 0;
-    if (sameAudio && Number(position.chunkIndex) === chunkIndex && Number(position.offset) > 0) {
-      offset = Number(position.offset) || 0;
-    }
-    return { chunkIndex: chunkIndex, offset: offset, wordIndex: wordIndex };
+    var settings = position && position.settings;
+    return plan.savedPlaybackTarget(
+      Boolean(position),
+      Boolean(position && position.finished),
+      state.ranges,
+      position ? Number(position.wordIndex) : 0,
+      readableWordCount(),
+      position ? Number(position.chunkIndex) : 0,
+      position ? Number(position.offset) : 0,
+      Boolean(settings),
+      settings && typeof settings.provider === 'string' ? settings.provider : null,
+      settings && typeof settings.engine === 'string' ? settings.engine : null,
+      settings && typeof settings.voice === 'string' ? settings.voice : null,
+      settings && settings.pace != null ? Number(settings.pace) : null,
+      settings && settings.source ? String(settings.source) : '',
+      currentProvider(),
+      state.engine || DEFAULT_ENGINE,
+      state.voice || '',
+      Number(state.pace),
+      playbackSource()
+    ) || { chunkIndex: 0, offset: 0, wordIndex: 0 };
   }
 
   function missingLocalVoice() {
@@ -374,9 +403,11 @@
   function highlightIndex(index) {
     var nodes = state.nodes;
     if (index === state.activeIndex) return;
+    var plan = speechPlan();
     nodes.forEach(function (node, i) {
-      node.classList.toggle('is-active', i === index);
-      node.classList.toggle('is-read', i < index);
+      var role = plan && typeof plan.highlightRole === 'function' ? plan.highlightRole(i, index) : (i === index ? 'active' : i < index ? 'read' : '');
+      node.classList.toggle('is-active', role === 'active');
+      node.classList.toggle('is-read', role === 'read');
     });
     state.activeIndex = index;
     var active = nodes[index];
@@ -385,50 +416,40 @@
     }
   }
 
-  function outputLatency() {
-    var context = state.audioContext;
-    if (!context) return 0;
-    var latency = Number(context.outputLatency || 0) + Number(context.baseLatency || 0);
-    if (!Number.isFinite(latency) || latency < 0) return 0;
-    return Math.min(latency, 0.08);
-  }
-
   function currentTime() {
-    if (!state.audioContext) return state.offset;
-    if (!state.playing || state.paused) return state.offset;
-    var elapsed = (state.audioContext.currentTime - state.startedAt) * playbackRate();
-    return Math.max(0, state.offset + elapsed - outputLatency() * playbackRate());
+    var plan = speechPlan();
+    var context = state.audioContext;
+    if (!plan || typeof plan.playbackTime !== 'function') return state.offset;
+    return plan.playbackTime(
+      Boolean(context),
+      Boolean(state.playing),
+      Boolean(state.paused),
+      state.offset,
+      context ? context.currentTime : 0,
+      state.startedAt,
+      Number(state.speed),
+      context ? Number(context.outputLatency || 0) : 0,
+      context ? Number(context.baseLatency || 0) : 0
+    );
   }
 
   function playbackRate() {
-    var speed = Number(state.speed);
-    if (!Number.isFinite(speed)) return 1;
-    return Math.max(0.75, Math.min(2, speed));
+    var plan = speechPlan();
+    if (!plan || typeof plan.playbackRate !== 'function') return 1;
+    return plan.playbackRate(Number(state.speed));
   }
 
   function indexForTime(time) {
-    var timings = state.timings;
-    if (!timings.length) return -1;
-    if (time < timings[0].start) return timings[0].index;
-    var chosen = timings[0];
-    for (var i = 0; i < timings.length; i++) {
-      if (time + 0.01 < timings[i].start) break;
-      chosen = timings[i];
-      if (time < timings[i].end) return timings[i].index;
-    }
-    return chosen.index;
+    var plan = speechPlan();
+    if (!plan) return -1;
+    return plan.indexForTime(state.timings, time);
   }
 
   // Seconds of audio until indexForTime can return a different word.
   function nextWordChange(time) {
-    var next = state.duration;
-    var timings = state.timings;
-    for (var i = 0; i < timings.length; i++) {
-      var start = timings[i].start - 0.01;
-      if (start > time && start < next) next = start;
-      if (timings[i].end > time && timings[i].end < next) next = timings[i].end;
-    }
-    return Math.max(0, next - time);
+    var plan = speechPlan();
+    if (!plan) return 0;
+    return plan.nextWordChange(state.timings, time, state.duration);
   }
 
   function cancelTick() {
@@ -444,15 +465,18 @@
     state.tickTimer = 0;
     if (!state.playing || state.paused) return;
     var time = currentTime();
-    if (time >= state.duration) {
+    var plan = speechPlan();
+    var decision = plan && typeof plan.highlightTick === 'function'
+      ? plan.highlightTick(time, state.duration, state.timings, Number(state.speed))
+      : null;
+    if (!decision || decision.done) {
       // The chunk queue advances on audio end. A short sentence can finish
       // before the next sentence is synthesized, so do not treat that gap as the end.
       return;
     }
-    highlightIndex(indexForTime(time));
+    highlightIndex(decision.index);
     schedulePersistPosition();
-    var delayMs = (nextWordChange(time) / playbackRate()) * 1000;
-    state.tickTimer = global.setTimeout(tick, Math.max(4, delayMs + 2));
+    state.tickTimer = global.setTimeout(tick, decision.delayMs);
   }
 
   function stopSource() {
@@ -581,31 +605,29 @@
   }
 
   function padHeadingBuffer(buffer, leadSeconds, trailSeconds) {
-    var lead = Math.max(0, Number(leadSeconds) || 0);
-    var trail = Math.max(0, Number(trailSeconds) || 0);
-    if (!buffer || (!lead && !trail)) return { buffer: buffer, lead: 0 };
+    var plan = speechPlan();
+    var preview = plan && typeof plan.headingPad === 'function'
+      ? plan.headingPad(Number(leadSeconds), Number(trailSeconds), 24000)
+      : { lead: Math.max(0, Number(leadSeconds) || 0), trail: Math.max(0, Number(trailSeconds) || 0) };
+    if (!buffer || (!preview.lead && !preview.trail)) return { buffer: buffer, lead: 0 };
     var context = ensureAudioContext(buffer.sampleRate);
     var rate = buffer.sampleRate || context.sampleRate || 24000;
-    var leadFrames = Math.round(lead * rate);
-    var trailFrames = Math.round(trail * rate);
+    var pad = plan && typeof plan.headingPad === 'function' ? plan.headingPad(preview.lead, preview.trail, rate) : preview;
+    var leadFrames = pad.leadFrames != null ? pad.leadFrames : Math.round(pad.lead * rate);
+    var trailFrames = pad.trailFrames != null ? pad.trailFrames : Math.round(pad.trail * rate);
     var padded = context.createBuffer(buffer.numberOfChannels, buffer.length + leadFrames + trailFrames, rate);
     for (var channel = 0; channel < buffer.numberOfChannels; channel += 1) {
       padded.getChannelData(channel).set(buffer.getChannelData(channel), leadFrames);
     }
-    return { buffer: padded, lead: leadFrames / rate };
+    return { buffer: padded, lead: pad.paddedLead != null ? pad.paddedLead : leadFrames / rate };
   }
 
   function shiftTimings(timings, leadSeconds) {
-    var lead = Math.max(0, Number(leadSeconds) || 0);
-    if (!lead) return timings || [];
-    return (timings || []).map(function (item) {
-      return {
-        text: item.text,
-        start: (Number(item.start) || 0) + lead,
-        end: (Number(item.end) || 0) + lead,
-        index: item.index,
-      };
-    });
+    var plan = speechPlan();
+    if (plan && typeof plan.shiftTimings === 'function') {
+      return plan.shiftTimings(timings || [], leadSeconds) || [];
+    }
+    return timings || [];
   }
 
   function playBuffer(buffer, offsetSeconds) {
@@ -617,7 +639,10 @@
     source.buffer = buffer;
     source.playbackRate.value = playbackRate();
     source.connect(state.audioContext.destination);
-    var offset = Math.max(0, offsetSeconds || 0);
+    var plan = speechPlan();
+    var offset = plan && typeof plan.playbackOffset === 'function'
+      ? plan.playbackOffset(Number(offsetSeconds))
+      : Math.max(0, offsetSeconds || 0);
     source.start(0, offset);
     state.source = source;
     state.buffer = buffer;
@@ -670,197 +695,56 @@
       state.headingRanges = headings.detectPdfHeadingRanges(state.words);
     }
     var limit = readableWordCount();
-    state.headingRanges = (state.headingRanges || []).filter(function (range) {
-      if (!range || range.end <= range.start) return false;
-      if (range.start >= limit) return false;
-      if (state.frontMatter && range.start >= state.frontMatter.titleEnd && range.start < state.frontMatter.abstractIndex) {
-        return false;
-      }
-      return true;
-    });
-  }
-
-  function headingAt(index) {
-    var headings = speechHeadings();
-    if (!headings || typeof headings.headingRangeAt !== 'function') return null;
-    return headings.headingRangeAt(state.headingRanges, index);
-  }
-
-  function headingStartsAt(index) {
-    var headings = speechHeadings();
-    if (!headings || typeof headings.headingStartsInside !== 'function') return false;
-    return headings.headingStartsInside(state.headingRanges, index);
-  }
-
-  function spokenIndex(index, skipAuthors) {
-    var next = index || 0;
-    if (skipAuthors && state.frontMatter && next >= state.frontMatter.titleEnd && next < state.frontMatter.abstractIndex) {
-      return state.frontMatter.abstractIndex;
+    if (typeof headings.filterHeadingRanges === 'function') {
+      state.headingRanges = headings.filterHeadingRanges(state.headingRanges || [], limit, state.frontMatter) || [];
+    } else {
+      state.headingRanges = [];
     }
-    return next;
-  }
-
-  function endsSentence(index, limit) {
-    var skip = speechSkip();
-    var text = state.words[index] && state.words[index].text;
-    var next = index + 1 < limit && state.words[index + 1] ? state.words[index + 1].text : '';
-    if (skip && typeof skip.endsSpokenSentence === 'function') {
-      return skip.endsSpokenSentence(text, next);
-    }
-    return /[.!?]["')\]]?$/.test(text || '');
   }
 
   function sentenceRanges(fromIndex, options) {
-    var ranges = [];
-    var limit = readableWordCount();
+    var plan = speechPlan();
+    if (!plan) return [];
     var skipAuthors = !options || options.skipAuthors !== false;
-    var index = spokenIndex(fromIndex || 0, skipAuthors);
-    if (index >= limit) return ranges;
-    while (index < limit) {
-      var heading = headingAt(index);
-      if (heading && heading.end > heading.start) {
-        var headingEnd = Math.min(limit, heading.end);
-        ranges.push({ start: heading.start, end: headingEnd, heading: true });
-        index = spokenIndex(headingEnd, skipAuthors);
-        continue;
-      }
-      var start = index;
-      while (index < limit) {
-        var atTitleEnd = skipAuthors && state.frontMatter && index + 1 === state.frontMatter.titleEnd;
-        var nextIsHeading = index + 1 < limit && headingStartsAt(index + 1);
-        if (endsSentence(index, limit) || index === limit - 1 || atTitleEnd || nextIsHeading) {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      ranges.push({ start: start, end: index, heading: false });
-      index = spokenIndex(index, skipAuthors);
-    }
-    return ranges;
-  }
-
-  function normalizeSpokenToken(value) {
-    return String(value || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '');
-  }
-
-  function tokensMatch(left, right) {
-    var a = normalizeSpokenToken(left);
-    var b = normalizeSpokenToken(right);
-    if (!a && !b) return true;
-    if (!a || !b) return false;
-    if (a === b) return true;
-    var hyphenated = /[-‐‑–]/.test(String(left || '')) || /[-‐‑–]/.test(String(right || ''));
-    return hyphenated && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
-  }
-
-  function keepsSpokenWord(displayText, spokenText) {
-    var display = normalizeSpokenToken(displayText);
-    var spoken = normalizeSpokenToken(spokenText);
-    if (!display || !spoken || display === spoken) return false;
-    return spoken.indexOf(display) === 0 && /[-‐‑–]$/.test(String(displayText || ''));
-  }
-
-  function displayWordsForRange(range) {
-    return state.words.slice(range.start, range.end).map(function (word) {
-      return word.text;
-    });
-  }
-
-  function speechIndexForDisplay(displayIndex) {
-    if (!state.speechWords || !state.speechWords.length) return displayIndex;
-    if (state.speechToDisplay && state.speechToDisplay.length) {
-      for (var i = 0; i < state.speechToDisplay.length; i++) {
-        if (state.speechToDisplay[i] >= displayIndex) return i;
-      }
-      return state.speechWords.length;
-    }
-    return displayIndex;
+    return plan.sentenceRanges(
+      state.words,
+      readableWordCount(),
+      fromIndex || 0,
+      skipAuthors,
+      state.frontMatter,
+      state.headingRanges
+    ) || [];
   }
 
   function rangeText(range) {
-    if (state.speechWords && state.speechWords.length) {
-      var start = speechIndexForDisplay(range.start);
-      var end = Math.max(start + 1, speechIndexForDisplay(range.end));
-      return state.speechWords.slice(start, end).join(' ');
-    }
-    return displayWordsForRange(range).join(' ');
+    var plan = speechPlan();
+    if (!plan || typeof plan.rangeSpeechText !== 'function') return '';
+    return plan.rangeSpeechText(
+      state.words || [],
+      range.start,
+      range.end,
+      state.speechWords || [],
+      state.speechToDisplay || []
+    );
   }
 
   function alignSpeechToDisplay() {
     state.speechToDisplay = null;
     if (!state.speechWords || !state.speechWords.length || !state.words.length) return;
-    var map = [];
-    var displayIndex = 0;
-    var spokenLimit = readableWordCount();
-    state.speechWords.forEach(function (spoken) {
-      var needle = normalizeSpokenToken(spoken);
-      if (!needle) {
-        map.push(Math.max(0, displayIndex - 1));
-        return;
-      }
-      var found = -1;
-      for (var i = displayIndex; i < spokenLimit; i++) {
-        if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
-          continue;
-        }
-        if (tokensMatch(state.words[i] && state.words[i].text, spoken)) {
-          found = i;
-          break;
-        }
-      }
-      if (found === -1) found = Math.min(spokenLimit - 1, displayIndex);
-      map.push(found);
-      if (!keepsSpokenWord(state.words[found] && state.words[found].text, spoken)) {
-        displayIndex = found + 1;
-      } else {
-        displayIndex = found;
-      }
-    });
-    state.speechToDisplay = map;
+    var plan = speechPlan();
+    if (!plan) return;
+    state.speechToDisplay = plan.alignSpeechToDisplay(
+      state.words,
+      state.speechWords,
+      readableWordCount(),
+      state.frontMatter
+    );
   }
 
   function alignTimingsToRange(range, sourceWords, bufferDuration, engineDuration) {
-    var display = displayWordsForRange(range);
-    var spoken = sourceWords || [];
-    var scale = engineDuration > 0 && bufferDuration > 0 ? bufferDuration / engineDuration : 1;
-    var timings = [];
-    var spokenIndex = 0;
-    display.forEach(function (word, offset) {
-      var needle = normalizeSpokenToken(word);
-      var found = -1;
-      if (!needle) {
-        found = Math.max(0, spokenIndex - 1);
-      } else {
-        for (var i = spokenIndex; i < spoken.length; i++) {
-          if (tokensMatch(word, spoken[i] && spoken[i].text)) {
-            found = i;
-            break;
-          }
-        }
-      }
-      var item = found >= 0 ? spoken[found] : spoken[Math.min(spokenIndex, Math.max(spoken.length - 1, 0))];
-      var start = item && item.start != null ? (Number(item.start) || 0) * scale : (offset / Math.max(display.length, 1)) * bufferDuration;
-      var end = item && item.end != null ? (Number(item.end) || 0) * scale : ((offset + 1) / Math.max(display.length, 1)) * bufferDuration;
-      timings.push({
-        text: word,
-        start: start,
-        end: Math.max(start, end),
-        index: range.start + offset,
-      });
-      if (found >= 0 && needle && !keepsSpokenWord(word, spoken[found] && spoken[found].text)) {
-        spokenIndex = found + 1;
-      } else if (found >= 0 && needle) {
-        spokenIndex = found;
-      }
-    });
-    if (timings.length) {
-      timings[0].start = Math.max(0, timings[0].start);
-      timings[timings.length - 1].end = Math.max(timings[timings.length - 1].end, bufferDuration);
-    }
-    return timings;
+    var plan = speechPlan();
+    if (!plan) return [];
+    return plan.alignTimingsToRange(state.words, range, sourceWords || [], bufferDuration, engineDuration) || [];
   }
 
   function loadSpeechSource() {
@@ -885,9 +769,10 @@
         : skip && typeof skip.stripTrailingSpeechText === 'function'
           ? skip.stripTrailingSpeechText(text)
           : text;
-      var words = String(cleaned || '')
-        .split(/\s+/)
-        .filter(Boolean);
+      var plan = speechPlan();
+      var words = plan && typeof plan.splitSpeechWords === 'function'
+        ? plan.splitSpeechWords(String(cleaned || ''))
+        : String(cleaned || '').split(/\s+/).filter(Boolean);
       state.speechWords = words.length ? words : null;
       alignSpeechToDisplay();
       return state.speechWords ? 'arxiv' : 'pdf';
@@ -913,21 +798,28 @@
     }
     var buffer = await decodeAudio(result);
     var sourceWords = result.words || [];
+    var plan = speechPlan();
     if (!sourceWords.length) {
-      var parts = rangeText(range).split(/\s+/).filter(Boolean);
-      var span = parts.length ? buffer.duration / parts.length : buffer.duration;
-      sourceWords = parts.map(function (word, i) {
-        return { text: word, start: i * span, end: (i + 1) * span };
-      });
+      var parts = plan && typeof plan.splitSpeechWords === 'function'
+        ? plan.splitSpeechWords(rangeText(range))
+        : rangeText(range).split(/\s+/).filter(Boolean);
+      sourceWords = plan && typeof plan.evenWordTimings === 'function'
+        ? plan.evenWordTimings(parts, buffer.duration)
+        : parts.map(function (word, i) {
+          var span = parts.length ? buffer.duration / parts.length : buffer.duration;
+          return { text: word, start: i * span, end: (i + 1) * span };
+        });
       result.timing = result.timing || 'estimated';
-    } else if (sourceWords.every(function (word) { return !Number(word.end); })) {
-      var even = sourceWords.length ? buffer.duration / sourceWords.length : buffer.duration;
-      sourceWords = sourceWords.map(function (word, i) {
-        return { text: word, start: i * even, end: (i + 1) * even };
-      });
+    } else if (plan && typeof plan.timingsNeedEstimate === 'function' && plan.timingsNeedEstimate(sourceWords.map(function (word) {
+      var end = Number(word.end);
+      return Number.isFinite(end) ? end : null;
+    }))) {
+      sourceWords = plan.evenWordTimings(sourceWords.map(function (word) { return word.text; }), buffer.duration);
       result.timing = 'estimated';
     }
-    var engineDuration = Number(result.duration) || buffer.duration;
+    var engineDuration = plan && typeof plan.engineDuration === 'function'
+      ? plan.engineDuration(Number(result.duration), buffer.duration)
+      : (Number(result.duration) || buffer.duration);
     var timings = alignTimingsToRange(range, sourceWords, buffer.duration, engineDuration);
     if (range && range.heading) {
       var headings = speechHeadings();
@@ -935,7 +827,9 @@
       var padded = padHeadingBuffer(buffer, pause, pause);
       buffer = padded.buffer;
       timings = shiftTimings(timings, padded.lead);
-      if (timings.length) {
+      if (plan && typeof plan.extendLastTiming === 'function') {
+        timings = plan.extendLastTiming(timings, buffer.duration) || timings;
+      } else if (timings.length) {
         timings[timings.length - 1].end = Math.max(timings[timings.length - 1].end, buffer.duration);
       }
     }
@@ -948,10 +842,10 @@
     state.timingMode = chunk.result.timing || 'phoneme';
     state.chunkEnded = false;
     playBuffer(chunk.buffer, offsetSeconds || 0);
-    var startIndex = chunk.range.start;
-    if (offsetSeconds) {
-      startIndex = indexForTime(offsetSeconds);
-    }
+    var plan = speechPlan();
+    var startIndex = plan && typeof plan.playStartIndex === 'function'
+      ? plan.playStartIndex(chunk.range.start, Number(offsetSeconds) || 0, chunk.timings || [])
+      : chunk.range.start;
     highlightIndex(startIndex);
     var engineLabel =
       chunk.result.engine === 'kokoro'
@@ -1015,33 +909,53 @@
   async function playFrom(chunkIndex, offsetSeconds) {
     var playId = state.playId;
     var token = state.synthesisToken;
-    var ranges = state.ranges;
     var speechSource = state.preparedSource || 'pdf';
+    var playback = global.SpeechPlayback;
+    if (!playback) return;
+    var ready = state.chunks.map(function (chunk) {
+      return Boolean(chunk);
+    });
+    var action = playback.begin(playId, token, state.ranges.length, chunkIndex || 0, offsetSeconds || 0, ready);
     var nextChunk = null;
-    for (var i = chunkIndex; i < ranges.length; i++) {
-      await waitWhilePaused(playId, token);
+    while (action && action.do !== 'finish' && action.do !== 'stop') {
       if (token !== state.synthesisToken || playId !== state.playId) return;
-      var chunk = state.chunks[i];
-      if (!chunk) {
+      if (action.do === 'waitPause') {
+        await waitWhilePaused(playId, token);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        playback.resume();
+        action = playback.event(playId, token, 'resumed');
+        continue;
+      }
+      if (action.do === 'synthesize') {
         state.waitingForAudio = true;
         if (!state.generating) setGeneratingUi(true);
-        chunk = nextChunk ? await nextChunk : await ensureChunk(i);
+        var chunk = nextChunk ? await nextChunk : await ensureChunk(action.index);
+        nextChunk = null;
         state.waitingForAudio = false;
         if (!state.generating) setGeneratingUi(false);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        if (!chunk) return;
+        playback.markReady(action.index);
+        action = playback.event(playId, token, 'ready');
+        continue;
       }
-      if (token !== state.synthesisToken || playId !== state.playId) return;
-      await waitWhilePaused(playId, token);
-      if (token !== state.synthesisToken || playId !== state.playId) return;
-      if (i + 1 < ranges.length && !state.chunks[i + 1]) {
-        nextChunk = ensureChunk(i + 1);
-      } else {
-        nextChunk = null;
+      if (action.do === 'play') {
+        await waitWhilePaused(playId, token);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        var prefetch = playback.prefetchIndex();
+        if (prefetch >= 0 && !state.chunks[prefetch]) nextChunk = ensureChunk(prefetch);
+        else nextChunk = null;
+        state.chunkIndex = action.index;
+        playChunk(state.chunks[action.index], speechSource, action.offset || 0);
+        await waitForChunkEnd();
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        action = playback.event(playId, token, 'ended');
+        continue;
       }
-      state.chunkIndex = i;
-      playChunk(chunk, speechSource, i === chunkIndex ? offsetSeconds : 0);
-      await waitForChunkEnd();
-      if (token !== state.synthesisToken || playId !== state.playId) return;
+      return;
     }
+    if (!action || action.do !== 'finish') return;
+    if (token !== state.synthesisToken || playId !== state.playId) return;
     state.finishing = true;
     persistPosition(true);
     stopPlayback(true);
@@ -1082,11 +996,9 @@
       settings: currentSpeechSettings(),
     });
     if (!loaded || !loaded.found || !loaded.chunks || !loaded.chunks.length) return false;
-    if (!loaded.ranges || loaded.ranges.length !== ranges.length) return false;
-    for (var r = 0; r < ranges.length; r++) {
-      if (!loaded.ranges[r] || loaded.ranges[r].start !== ranges[r].start || loaded.ranges[r].end !== ranges[r].end) {
-        return false;
-      }
+    var plan = speechPlan();
+    if (!plan || typeof plan.savedRangesMatch !== 'function' || !plan.savedRangesMatch(ranges, loaded.ranges || [])) {
+      return false;
     }
     var chunks = [];
     for (var i = 0; i < loaded.chunks.length; i++) {
@@ -1177,9 +1089,14 @@
   }
 
   async function fillMissingChunks() {
-    for (var i = 0; i < state.ranges.length; i++) {
-      if (!state.generating) break;
-      await ensureChunk(i);
+    while (state.generating) {
+      var plan = speechPlan();
+      var ready = state.ranges.map(function (_range, index) {
+        return Boolean(state.chunks[index]);
+      });
+      var next = plan && typeof plan.nextMissingChunk === 'function' ? plan.nextMissingChunk(ready) : ready.indexOf(false);
+      if (next < 0) break;
+      await ensureChunk(next);
     }
   }
 
@@ -1364,6 +1281,7 @@
     state.offset = currentTime();
     state.paused = true;
     state.playing = true;
+    if (global.SpeechPlayback) global.SpeechPlayback.pause();
     stopSource();
     suspendAudio();
     cancelTick();
@@ -1375,13 +1293,18 @@
   function resumeReading() {
     if (!state.paused) return;
     state.paused = false;
+    if (global.SpeechPlayback) global.SpeechPlayback.resume();
     notifyResumeWaiters();
     if (state.waitingForAudio || state.chunkEnded || !state.buffer) {
       updateButtons();
       setStatus(state.generating ? 'Generating audio' : 'Reading');
       return;
     }
-    if (state.offset >= Math.max(0, state.buffer.duration - 0.02)) {
+    var plan = speechPlan();
+    var atEnd = plan && typeof plan.resumeReachesEnd === 'function'
+      ? plan.resumeReachesEnd(state.offset, state.buffer.duration)
+      : state.offset >= Math.max(0, state.buffer.duration - 0.02);
+    if (atEnd) {
       state.chunkEnded = true;
       if (typeof state.onChunkEnded === 'function') state.onChunkEnded();
       updateButtons();
@@ -1398,30 +1321,15 @@
       startReading(0);
       return;
     }
-    var index = state.chunkIndex || 0;
-    var offset = currentTime();
-    if (delta < 0) {
-      var remaining = -delta;
-      while (index > 0 && offset < remaining) {
-        remaining -= offset;
-        index -= 1;
-        offset = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
-      }
-      offset = Math.max(0, offset - remaining);
-    } else if (delta > 0) {
-      var ahead = delta;
-      while (index < state.chunks.length - 1) {
-        var duration = state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
-        var left = Math.max(0, duration - offset);
-        if (ahead <= left) break;
-        ahead -= left;
-        index += 1;
-        offset = 0;
-      }
-      var currentDuration =
-        state.chunks[index] && state.chunks[index].buffer ? state.chunks[index].buffer.duration : 0;
-      offset = Math.min(currentDuration, offset + ahead);
-    }
+    var plan = speechPlan();
+    var durations = state.chunks.map(function (chunk) {
+      return chunk && chunk.buffer ? chunk.buffer.duration : 0;
+    });
+    var target = plan && typeof plan.seekTarget === 'function'
+      ? plan.seekTarget(state.chunkIndex || 0, currentTime(), delta, durations)
+      : { chunkIndex: state.chunkIndex || 0, offset: currentTime() };
+    var index = target.chunkIndex;
+    var offset = target.offset;
     var playId = ++state.playId;
     state.paused = false;
     notifyResumeWaiters();
@@ -1441,27 +1349,28 @@
   }
 
   function skipBack(seconds) {
-    seekBy(-(Number(seconds) || 15));
+    var plan = speechPlan();
+    var amount = plan && typeof plan.skipSeconds === 'function' ? plan.skipSeconds(Number(seconds)) : (Number(seconds) || 15);
+    seekBy(-amount);
   }
 
   function skipForward(seconds) {
-    seekBy(Number(seconds) || 15);
+    var plan = speechPlan();
+    var amount = plan && typeof plan.skipSeconds === 'function' ? plan.skipSeconds(Number(seconds)) : (Number(seconds) || 15);
+    seekBy(amount);
   }
 
   function chunkIndexForWord(wordIndex) {
-    for (var i = 0; i < state.ranges.length; i++) {
-      var range = state.ranges[i];
-      if (range && wordIndex >= range.start && wordIndex < range.end) return i;
-    }
-    return -1;
+    var plan = speechPlan();
+    if (!plan) return -1;
+    return plan.chunkIndexForWord(state.ranges, wordIndex);
   }
 
   function offsetForWord(chunk, wordIndex) {
     if (!chunk || !chunk.timings) return 0;
-    for (var i = 0; i < chunk.timings.length; i++) {
-      if (chunk.timings[i].index === wordIndex) return Math.max(0, chunk.timings[i].start || 0);
-    }
-    return 0;
+    var plan = speechPlan();
+    if (!plan) return 0;
+    return plan.offsetForWord(chunk.timings, wordIndex);
   }
 
   function clearJumpSelection() {
@@ -1476,9 +1385,15 @@
   }
 
   async function jumpToWord(index) {
-    var wordIndex = Math.max(0, Number(index) || 0);
+    var plan = speechPlan();
+    var wordIndex = plan && typeof plan.jumpWordIndex === 'function'
+      ? plan.jumpWordIndex(Number(index))
+      : Math.max(0, Number(index) || 0);
     bindWords();
-    if (wordIndex >= readableWordCount()) {
+    var readable = plan && typeof plan.jumpIsReadable === 'function'
+      ? plan.jumpIsReadable(wordIndex, readableWordCount())
+      : wordIndex < readableWordCount();
+    if (!readable) {
       setStatus('That part of the paper is not read aloud.');
       return;
     }
@@ -1515,20 +1430,35 @@
   }
 
   function togglePlay() {
-    if (state.playing && !state.paused) {
+    var plan = speechPlan();
+    var action = plan && typeof plan.togglePlayAction === 'function'
+      ? plan.togglePlayAction(
+        Boolean(state.playing),
+        Boolean(state.paused),
+        Boolean(state.generating),
+        preparedAudioReady(),
+        Boolean(state.savedPosition && state.savedPosition.finished),
+        state.activeIndex
+      )
+      : '';
+    if (action === 'pause') {
       pauseReading();
       return;
     }
-    if (state.paused) {
+    if (action === 'resume') {
       resumeReading();
       return;
     }
-    if (state.generating && !preparedAudioReady()) return;
-    if (state.savedPosition && state.savedPosition.finished) {
+    if (action === 'ignore') return;
+    if (action === 'restart') {
       startReading(0);
       return;
     }
-    startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
+    if (action === 'start-active') {
+      startReading(state.activeIndex);
+      return;
+    }
+    if (action === 'start') startReading(0);
   }
 
   function fillSelect(select, options, value) {
@@ -1548,18 +1478,15 @@
   }
 
   function paceRange(provider) {
-    if (provider === 'elevenlabs') return { min: 0.7, max: 1.2, step: 0.05 };
-    if (provider === 'openai' || provider === 'custom') return { min: 0.5, max: 2, step: 0.05 };
-    if (provider === 'gradium' || (provider === 'local' && state.engine === 'kokoro')) {
-      return { min: 0.5, max: 2, step: 0.05 };
-    }
-    return null;
+    var plan = speechPlan();
+    if (!plan || typeof plan.paceRange !== 'function') return null;
+    return plan.paceRange(provider || '', state.engine || '') || null;
   }
 
   function clamp(value, min, max, fallback) {
-    var number = Number(value);
-    if (!Number.isFinite(number)) return fallback;
-    return Math.max(min, Math.min(max, number));
+    var plan = speechPlan();
+    if (!plan || typeof plan.clampNumber !== 'function') return fallback;
+    return plan.clampNumber(Number(value), min, max, fallback);
   }
 
   function readPrefs() {
@@ -1605,8 +1532,9 @@
       var engine = selectedEngine();
       var voices = (engine && engine.voices && engine.voices.length ? engine.voices : null) ||
         (state.engine === 'pocket' ? POCKET_FALLBACK : state.engine === 'phonon' ? ['default'] : KOKORO_FALLBACK);
+      var plan = speechPlan();
       var english = voices.filter(function (voice) {
-        return state.engine !== 'kokoro' || /^(af_|am_|bf_|bm_)/.test(voice);
+        return !plan || typeof plan.kokoroVoiceAllowed !== 'function' || plan.kokoroVoiceAllowed(state.engine || '', voice);
       });
       return (english.length ? english : voices).map(function (voice) {
         return { value: voice, label: voice };
@@ -1624,12 +1552,24 @@
 
   function speechPayload(text, provider, range) {
     var selected = provider || currentProvider() || 'local';
+    var plan = speechPlan();
+    if (plan && typeof plan.speechRequest === 'function') {
+      return plan.speechRequest(
+        text,
+        selected,
+        state.engine || DEFAULT_ENGINE,
+        state.voice || DEFAULT_VOICE,
+        state.voice || '',
+        Number(state.pace),
+        Boolean(range && range.heading)
+      );
+    }
     var payload = {
       text: text,
       engine: state.engine || DEFAULT_ENGINE,
       voice: state.voice || DEFAULT_VOICE,
       pace: state.pace,
-      speed: selected === 'local' ? state.pace : state.pace,
+      speed: state.pace,
       provider: selected,
       heading: Boolean(range && range.heading),
     };
@@ -1994,21 +1934,12 @@
         fontSize: fontSize || 0,
       };
     });
-    var lineTops = {};
-    state.words = measured.map(function (word) {
-      var page = word.page || '';
-      var line = page + ':none';
-      if (word.top != null) {
-        var bucket = lineTops[page];
-        var tolerance = Math.max(3, (word.height || 12) * 0.45);
-        if (!bucket || Math.abs(word.top - bucket.top) > tolerance) {
-          bucket = { top: word.top, id: (bucket ? bucket.id + 1 : 0) };
-          lineTops[page] = bucket;
-        }
-        line = page + ':' + String(bucket.id);
-      }
-      return { text: word.text, page: page, line: line, fontSize: word.fontSize || 0 };
-    });
+    var headingsApi = speechHeadings();
+    if (headingsApi && typeof headingsApi.assignWordLines === 'function') {
+      state.words = headingsApi.assignWordLines(measured) || [];
+    } else {
+      state.words = [];
+    }
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
     refreshHeadingRanges();

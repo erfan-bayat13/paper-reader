@@ -22,6 +22,10 @@ async function main() {
       to: 'tts',
       filter: ['*.py', 'requirements.txt'],
     },
+    {
+      from: 'native/target/release/paper-reader-core',
+      to: 'paper-reader-core',
+    },
   ];
   const modelsDir = path.join(ROOT, 'models');
   const voices = path.join(modelsDir, 'voices-v1.0.bin');

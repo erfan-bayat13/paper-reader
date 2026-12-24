@@ -2,6 +2,8 @@
 
 Desktop reader for academic PDFs. The page stays large, the library stays out of the way, and read-aloud lives in the right sidebar.
 
+The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, read-aloud playback decisions, paper search matching, citation field extraction, saved-audio keys, and formula copy also run in Rust. Kokoro and Phonon synthesis run in that core with the same models and the same audio. The core loads Kokoro when it starts, so the first sentence does not wait for that load. Pocket TTS still runs in the Python worker. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
+
 ## Run
 
 ```bash
@@ -9,6 +11,8 @@ npm install
 npm run tts:setup
 npm start
 ```
+
+`npm start` builds the release Rust core and the speech planner, then opens the window. Rust, Cargo, the `wasm32-unknown-unknown` target, and `wasm-bindgen` 0.2.130 are required for that build.
 
 `npm run tts:setup` creates a local Python environment and downloads the full-precision Kokoro voice model. It works on Linux, Mac, and Windows. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
 
@@ -26,7 +30,7 @@ npm run dist:mac
 npm run dist:win
 ```
 
-A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Local speech in a packaged app uses the same Python environment from `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Kokoro models are copied into the build when they are already downloaded.
+A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Kokoro still uses the ONNX Runtime and espeak-ng libraries from the Python environment created by `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Pocket TTS still runs in that environment. Kokoro models are copied into the build when they are already downloaded.
 
 ## Reading
 

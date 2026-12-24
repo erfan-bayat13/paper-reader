@@ -10,3 +10,6 @@ __pycache__/
 .env.local
 exports/
 dist/
+native/target/
+native/speech-wasm/target/
+renderer/*.d.ts
