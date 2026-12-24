@@ -1,3 +1,5 @@
+mod citation;
+mod paper_search;
 mod playback;
 mod speech_headings;
 mod speech_plan;
@@ -260,4 +262,30 @@ pub fn chunk_index_for_word_js(ranges_js: JsValue, word_index: usize) -> i32 {
 pub fn offset_for_word_js(timings_js: JsValue, word_index: usize) -> f64 {
     let timings: Vec<RangeTiming> = serde_wasm_bindgen::from_value(timings_js).unwrap_or_default();
     offset_for_word(&timings, word_index)
+}
+
+#[wasm_bindgen(js_name = normalizeSearchQuery)]
+pub fn normalize_search_query_js(query: &str) -> String {
+    paper_search::normalize_query(query)
+}
+
+#[wasm_bindgen(js_name = findSearchMatches)]
+pub fn find_search_matches_js(text: &str, query: &str) -> JsValue {
+    to_js(&paper_search::find_matches(text, query))
+}
+
+#[wasm_bindgen(js_name = searchSnippetAround)]
+pub fn search_snippet_around_js(text: &str, start: usize, end: usize, radius: usize) -> String {
+    paper_search::snippet_around(text, start, end, radius)
+}
+
+#[wasm_bindgen(js_name = extractCitationDetails)]
+pub fn extract_citation_details_js(pages_js: JsValue) -> JsValue {
+    let pages: Vec<String> = serde_wasm_bindgen::from_value(pages_js).unwrap_or_default();
+    to_js(&citation::extract_citation_details(&pages))
+}
+
+#[wasm_bindgen(js_name = parseReferenceFields)]
+pub fn parse_reference_fields_js(text: &str) -> JsValue {
+    to_js(&citation::parse_reference_fields(text))
 }

@@ -95,6 +95,16 @@ let wasm_bindgen = (function(exports) {
     exports.endsSpokenSentence = endsSpokenSentence;
 
     /**
+     * @param {any} pages_js
+     * @returns {any}
+     */
+    function extractCitationDetails(pages_js) {
+        const ret = wasm.extractCitationDetails(pages_js);
+        return ret;
+    }
+    exports.extractCitationDetails = extractCitationDetails;
+
+    /**
      * @param {any} words_js
      * @param {any} headings_js
      * @returns {any}
@@ -104,6 +114,28 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.findHeadingRangesInWords = findHeadingRangesInWords;
+
+    /**
+     * @param {string} text
+     * @param {string} query
+     * @returns {any}
+     */
+    function findSearchMatches(text, query) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.findSearchMatches(ptr0, len0, ptr1, len1);
+        return ret;
+    }
+    exports.findSearchMatches = findSearchMatches;
 
     /**
      * @param {any} words_js
@@ -203,6 +235,26 @@ let wasm_bindgen = (function(exports) {
     exports.nextWordChange = nextWordChange;
 
     /**
+     * @param {string} query
+     * @returns {string}
+     */
+    function normalizeSearchQuery(query) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.normalizeSearchQuery(ptr0, len0);
+            deferred2_0 = ret[0];
+            deferred2_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    exports.normalizeSearchQuery = normalizeSearchQuery;
+
+    /**
      * @param {any} timings_js
      * @param {number} word_index
      * @returns {number}
@@ -212,6 +264,18 @@ let wasm_bindgen = (function(exports) {
         return ret;
     }
     exports.offsetForWord = offsetForWord;
+
+    /**
+     * @param {string} text
+     * @returns {any}
+     */
+    function parseReferenceFields(text) {
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.parseReferenceFields(ptr0, len0);
+        return ret;
+    }
+    exports.parseReferenceFields = parseReferenceFields;
 
     /**
      * @param {number} play_id
@@ -270,6 +334,32 @@ let wasm_bindgen = (function(exports) {
         wasm.playbackResume();
     }
     exports.playbackResume = playbackResume;
+
+    /**
+     * @param {string} text
+     * @param {number} start
+     * @param {number} end
+     * @param {number} radius
+     * @returns {string}
+     */
+    function searchSnippetAround(text, start, end, radius) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val2 = +start;
+            const val3 = +end;
+            const val4 = +radius;
+            const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.searchSnippetAround(ptr0, len0, val2, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+    exports.searchSnippetAround = searchSnippetAround;
 
     /**
      * @param {any} words_js

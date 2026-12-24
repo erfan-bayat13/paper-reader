@@ -1,6 +1,7 @@
 /**
  * Starts the Rust speech planner and exposes the decisions the reader uses
- * for author skip, headings, sentence ranges, and word highlight timing.
+ * for author skip, headings, sentence ranges, word highlight timing,
+ * paper search, and citation fields.
  * This file only loads the planner. The decisions themselves run in Rust.
  */
 (function (global) {
@@ -29,7 +30,7 @@
     global.__speechBootError = String(error && error.stack || error);
     throw error;
   }
-  if (typeof wasm_bindgen.sentenceRanges !== 'function') {
+  if (typeof wasm_bindgen.sentenceRanges !== 'function' || typeof wasm_bindgen.findSearchMatches !== 'function' || typeof wasm_bindgen.extractCitationDetails !== 'function') {
     throw new Error('Speech planner did not start.');
   }
 
