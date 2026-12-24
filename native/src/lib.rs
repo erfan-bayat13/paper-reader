@@ -19,4 +19,7 @@ pub mod tts_setup;
 pub mod voices;
 pub mod word_timings;
 
+#[cfg(feature = "desktop")]
+pub mod desktop;
+
 pub use server::run_server;
