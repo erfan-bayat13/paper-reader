@@ -2,6 +2,8 @@ pub mod annotations;
 pub mod arxiv;
 pub mod chat;
 pub mod export;
+pub mod kokoro;
+pub mod phonon;
 pub mod library;
 pub mod paths;
 pub mod playback;

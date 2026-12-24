@@ -2,7 +2,7 @@
 
 Desktop reader for academic PDFs. The page stays large, the library stays out of the way, and read-aloud lives in the right sidebar.
 
-The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, and read-aloud playback decisions also run in Rust. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
+The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, and read-aloud playback decisions also run in Rust. Kokoro and Phonon synthesis run in that core with the same models and the same audio. Pocket TTS still runs in the Python worker. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
 
 ## Run
 
@@ -30,7 +30,7 @@ npm run dist:mac
 npm run dist:win
 ```
 
-A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Local speech in a packaged app uses the same Python environment from `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Kokoro models are copied into the build when they are already downloaded.
+A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. Signed Mac and Windows installers are not produced by a Linux build. Kokoro still uses the ONNX Runtime and espeak-ng libraries from the Python environment created by `npm run tts:setup`, or `PAPER_READER_PYTHON` if that interpreter lives somewhere else. Pocket TTS still runs in that environment. Kokoro models are copied into the build when they are already downloaded.
 
 ## Reading
 

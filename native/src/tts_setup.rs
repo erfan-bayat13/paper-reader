@@ -83,12 +83,12 @@ pub async fn inspect_local_speech(runtime: &RuntimePaths) -> Value {
     let python = venv_python(&runtime.app_root)
         .or_else(|| venv_python(&runtime.user_data))
         .unwrap_or_else(|| resolve_python(runtime));
-    let kokoro_package = python_can_import(&python, "kokoro_onnx", &paths).await;
-    let phonon_package = python_can_import(&python, "ptts", &paths).await;
     let pocket_package = python_can_import(&python, "pocket_tts_timestamped", &paths).await
         || python_can_import(&python, "pocket_tts", &paths).await;
-    let kokoro_ready = kokoro_models_ready(&paths) && kokoro_package;
-    let phonon_ready = phonon_package && file_ready(&paths.phonon_marker);
+    let kokoro_ready = crate::kokoro::kokoro_runtime_ready(&runtime.app_root, &paths.models_dir)
+        || crate::kokoro::kokoro_runtime_ready(&runtime.resources, &paths.models_dir)
+        || crate::kokoro::kokoro_runtime_ready(&runtime.user_data, &paths.models_dir);
+    let phonon_ready = file_ready(&paths.phonon_marker);
     let pocket_ready = pocket_package && file_ready(&paths.pocket_marker);
     json!({
         "ok": true,
@@ -230,8 +230,8 @@ pub async fn setup_speech(runtime: &RuntimePaths, on_progress: impl Fn(Value) + 
     fs::create_dir_all(&paths.models_dir).map_err(|error| error.to_string())?;
     download(&format!("{KOKORO_BASE}/{KOKORO_MODEL}"), &paths.models_dir.join(KOKORO_MODEL), &on_progress).await?;
     download(&format!("{KOKORO_BASE}/{KOKORO_VOICES}"), &paths.kokoro_voices, &on_progress).await?;
-    if !python_can_import(&python, "kokoro_onnx", &paths).await {
-        return Err("Kokoro packages installed, but kokoro_onnx still cannot be imported.".into());
+    if !crate::kokoro::kokoro_runtime_ready(&paths.root, &paths.models_dir) {
+        return Err("Kokoro models or the speech runtime are missing after setup.".into());
     }
     on_progress(json!({ "message": "Local speech is ready", "percent": 100 }));
     Ok(inspect_local_speech(runtime).await)
@@ -247,45 +247,18 @@ pub async fn install_voice(runtime: &RuntimePaths, engine: &str, on_progress: im
     }
     let models = crate::paths::resolve_models_dir(runtime);
     let paths = speech_paths(&runtime.app_root, &models);
-    let python = ensure_venv(&paths, &on_progress).await?;
     if id == "phonon" {
-        on_progress(json!({ "message": "Installing Phonon…" }));
-        let mut pip = Command::new(&python);
-        pip.args(["-m", "pip", "install", "ptts"]).current_dir(&paths.root);
-        run_logged(&mut pip, |line| on_progress(json!({ "message": line }))).await?;
-        if !python_can_import(&python, "ptts", &paths).await {
-            return Err("Phonon installed, but ptts still cannot be imported.".into());
-        }
         on_progress(json!({ "message": "Downloading the Phonon model…" }));
-        fs::create_dir_all(paths.models_dir.join("phonon")).ok();
-        let script = r#"
-import os
-from pathlib import Path
-import ptts
-model_dir = Path(os.environ["PAPER_READER_TTS_MODELS"]) / "phonon"
-model_dir.mkdir(parents=True, exist_ok=True)
-tts = None
-errors = []
-for candidate in (str(model_dir), None):
-    try:
-        tts = ptts.TTS(candidate, lang="en") if candidate else ptts.TTS(lang="en")
-        break
-    except Exception as error:
-        errors.append(str(error))
-if tts is None:
-    raise RuntimeError("; ".join(errors) or "Phonon model download failed")
-print("phonon-ready", getattr(tts, "sample_rate", 24000))
-"#;
-        let mut command = Command::new(&python);
-        command.args(["-c", script]).current_dir(&paths.root);
-        for (key, value) in hf_env(&paths) {
-            command.env(key, value);
-        }
-        run_logged(&mut command, |line| on_progress(json!({ "message": line }))).await?;
-        fs::create_dir_all(paths.phonon_marker.parent().unwrap()).ok();
-        fs::write(&paths.phonon_marker, "ready\n").map_err(|error| error.to_string())?;
+        let models = paths.models_dir.clone();
+        let hf_home = paths.hf_home.clone();
+        tokio::task::spawn_blocking(move || crate::phonon::prepare_phonon(&models, &hf_home))
+            .await
+            .map_err(|error| error.to_string())??;
         on_progress(json!({ "message": "Phonon is ready", "percent": 100 }));
-    } else {
+        return Ok(inspect_local_speech(runtime).await);
+    }
+    let python = ensure_venv(&paths, &on_progress).await?;
+    if id == "pocket" {
         on_progress(json!({ "message": "Installing Pocket TTS…" }));
         let mut pip = Command::new(&python);
         pip.args(["-m", "pip", "install", "pocket-tts", "tokenizers>=0.20,<1"]);

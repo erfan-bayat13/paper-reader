@@ -150,16 +150,60 @@ pub async fn synthesize(body: &Value, secrets: &Value, worker: &mut TtsWorker, p
             }
         }
     }
+    let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if text.is_empty() {
+        return json!({ "ok": false, "error": "Nothing to read" });
+    }
+    let engine = body
+        .get("engine")
+        .and_then(|v| v.as_str())
+        .unwrap_or("kokoro")
+        .to_ascii_lowercase();
+    let voice = body.get("voice").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let speed = body.get("speed").or_else(|| body.get("pace")).and_then(|v| v.as_f64()).unwrap_or(1.0);
+    let heading = body.get("heading").and_then(|v| v.as_bool()).unwrap_or(false);
+    if engine == "phonon" {
+        let models = resolve_models_dir(paths);
+        let hf_home = crate::tts_setup::speech_paths(&paths.app_root, &models).hf_home;
+        let voice_name = if voice.is_empty() { "default".to_string() } else { voice };
+        return match tokio::task::spawn_blocking(move || {
+            crate::phonon::synthesize_phonon(&models, &hf_home, &text, &voice_name, heading)
+        })
+        .await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => json!({ "ok": false, "error": error }),
+            Err(error) => json!({ "ok": false, "error": error.to_string() }),
+        };
+    }
+    if engine == "kokoro" || engine.is_empty() {
+        let models = resolve_models_dir(paths);
+        let app_root = [&paths.app_root, &paths.resources, &paths.user_data]
+            .into_iter()
+            .find(|root| crate::kokoro::kokoro_runtime_ready(root, &models))
+            .cloned()
+            .unwrap_or_else(|| paths.app_root.clone());
+        let voice_name = if voice.is_empty() { "af_heart".to_string() } else { voice };
+        return match tokio::task::spawn_blocking(move || {
+            crate::kokoro::synthesize_kokoro(&app_root, &models, &text, &voice_name, speed, heading)
+        })
+        .await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => json!({ "ok": false, "error": error }),
+            Err(error) => json!({ "ok": false, "error": error.to_string() }),
+        };
+    }
     match worker
         .request(
             paths,
             json!({
                 "cmd": "synthesize",
-                "text": body.get("text").and_then(|v| v.as_str()).unwrap_or(""),
-                "engine": body.get("engine").and_then(|v| v.as_str()).unwrap_or("kokoro"),
-                "voice": body.get("voice").and_then(|v| v.as_str()).unwrap_or("af_heart"),
-                "speed": body.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                "heading": body.get("heading").and_then(|v| v.as_bool()).unwrap_or(false),
+                "text": text,
+                "engine": engine,
+                "voice": if voice.is_empty() { "af_heart".to_string() } else { voice },
+                "speed": speed,
+                "heading": heading,
             }),
         )
         .await
