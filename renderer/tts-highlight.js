@@ -75,6 +75,15 @@
     resumeWaiters: [],
     waitingForAudio: false,
     chunkEnded: false,
+    paperId: '',
+    savedPosition: null,
+    restoreToken: 0,
+    persistTimer: 0,
+    lastPersistAt: 0,
+    settingsAdoptTimer: 0,
+    appliedSettings: '',
+    restoredPaperId: '',
+    finishing: false,
   };
 
   function speechSkip() {
@@ -101,6 +110,69 @@
     return global.paperReader && global.paperReader.tts;
   }
 
+  function speechStore() {
+    return global.paperReader && global.paperReader.speech;
+  }
+
+  function currentPaperId() {
+    if (state.paperId) return state.paperId;
+    if (global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function') {
+      return global.PdfViewer.currentPaperId() || 'default';
+    }
+    return 'default';
+  }
+
+  function hashText(text) {
+    var source = String(text || '');
+    var hash = 2166136261;
+    for (var i = 0; i < source.length; i++) {
+      hash ^= source.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16) + ':' + source.length;
+  }
+
+  function speechTextKey() {
+    if (state.speechWords && state.speechWords.length) {
+      return 'arxiv:' + hashText(state.speechWords.join(' '));
+    }
+    var spoken = [];
+    var limit = readableWordCount();
+    for (var i = 0; i < limit; i++) {
+      if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
+        continue;
+      }
+      spoken.push((state.words[i] && state.words[i].text) || '');
+    }
+    return 'pdf:' + hashText(spoken.join(' '));
+  }
+
+  function currentSpeechSettings() {
+    return {
+      provider: currentProvider(),
+      engine: state.engine || DEFAULT_ENGINE,
+      voice: state.voice || '',
+      pace: state.pace,
+      speed: state.speed,
+      source: state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf',
+      textKey: speechTextKey(),
+    };
+  }
+
+  function currentSettingsFingerprint() {
+    var settings = currentSpeechSettings();
+    return [settings.provider, settings.engine, settings.voice, String(settings.pace), settings.source].join('|');
+  }
+
+  function rememberPaperId() {
+    if (global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function') {
+      state.paperId = global.PdfViewer.currentPaperId() || 'default';
+    } else if (!state.paperId) {
+      state.paperId = 'default';
+    }
+    return state.paperId;
+  }
+
   function setStatus(text) {
     var node = global.document.querySelector('#reader-tts .tts-status, #pdf-viewer .tts-status');
     if (node) node.textContent = text || '';
@@ -122,6 +194,7 @@
       String(state.pace),
       String(state.words.length),
       state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf',
+      speechTextKey(),
     ].join('|');
   }
 
@@ -151,6 +224,103 @@
       state.chunkIndex = 0;
       state.chunkJobs = [];
     }
+  }
+
+  function currentWordIndex() {
+    if (state.activeIndex >= 0) return state.activeIndex;
+    if (state.savedPosition && !state.savedPosition.finished) return state.savedPosition.wordIndex || 0;
+    return 0;
+  }
+
+  function persistPosition(finished) {
+    var store = speechStore();
+    var paperId = currentPaperId();
+    if (!store || typeof store.savePosition !== 'function' || !paperId) return Promise.resolve();
+    var wordIndex = finished ? 0 : currentWordIndex();
+    var record = {
+      paperId: paperId,
+      wordIndex: wordIndex,
+      chunkIndex: finished ? 0 : state.chunkIndex || 0,
+      offset: finished ? 0 : currentTime(),
+      finished: Boolean(finished),
+      settings: currentSpeechSettings(),
+    };
+    state.savedPosition = {
+      wordIndex: record.wordIndex,
+      chunkIndex: record.chunkIndex,
+      offset: record.offset,
+      finished: record.finished,
+      settings: record.settings,
+    };
+    state.lastPersistAt = Date.now();
+    return store.savePosition(record).catch(function () {
+      return null;
+    });
+  }
+
+  function schedulePersistPosition() {
+    if (state.persistTimer) return;
+    var wait = Math.max(0, 1500 - (Date.now() - (state.lastPersistAt || 0)));
+    state.persistTimer = global.setTimeout(function () {
+      state.persistTimer = 0;
+      if (state.playing || state.paused || state.activeIndex >= 0) persistPosition(false);
+    }, wait);
+  }
+
+  function persistGeneratedChunk(index, chunk) {
+    var store = speechStore();
+    if (!store || typeof store.saveChunk !== 'function' || !chunk || !chunk.result) {
+      return Promise.resolve();
+    }
+    var wavBase64 = chunk.result.wavBase64 || chunk.result.audioBase64 || '';
+    if (!wavBase64) return Promise.resolve();
+    return store
+      .saveChunk({
+        paperId: currentPaperId(),
+        settings: currentSpeechSettings(),
+        index: index,
+        ranges: state.ranges,
+        range: chunk.range,
+        timings: chunk.timings,
+        wavBase64: wavBase64,
+        result: {
+          engine: chunk.result.engine,
+          voice: chunk.result.voice,
+          timing: chunk.result.timing,
+          sampleRate: chunk.result.sampleRate,
+          duration: chunk.result.duration,
+          mimeType: chunk.result.mimeType,
+          words: chunk.result.words,
+        },
+      })
+      .catch(function () {
+        return null;
+      });
+  }
+
+  function playbackTargetFromPosition() {
+    var position = state.savedPosition;
+    if (!position || position.finished || !state.ranges.length) {
+      return { chunkIndex: 0, offset: 0, wordIndex: 0 };
+    }
+    var wordIndex = Math.max(0, Number(position.wordIndex) || 0);
+    if (wordIndex >= readableWordCount()) {
+      return { chunkIndex: 0, offset: 0, wordIndex: 0 };
+    }
+    var chunkIndex = chunkIndexForWord(wordIndex);
+    if (chunkIndex < 0) chunkIndex = 0;
+    var sameAudio =
+      position.settings &&
+      position.settings.provider === currentProvider() &&
+      position.settings.engine === (state.engine || DEFAULT_ENGINE) &&
+      position.settings.voice === (state.voice || '') &&
+      Number(position.settings.pace) === Number(state.pace) &&
+      (position.settings.source || 'pdf') === (state.speechWords && state.speechWords.length ? 'arxiv' : 'pdf');
+    var offset = 0;
+    if (sameAudio && Number(position.chunkIndex) === chunkIndex && Number(position.offset) > 0) {
+      offset = Number(position.offset) || 0;
+    }
+    return { chunkIndex: chunkIndex, offset: offset, wordIndex: wordIndex };
   }
 
   function missingLocalVoice() {
@@ -252,6 +422,7 @@
       return;
     }
     highlightIndex(indexForTime(time));
+    schedulePersistPosition();
     state.raf = global.requestAnimationFrame(tick);
   }
 
@@ -269,6 +440,10 @@
   }
 
   function stopPlayback(resetHighlight) {
+    if (!state.finishing && (state.playing || state.paused || state.activeIndex >= 0)) {
+      persistPosition(false);
+    }
+    state.finishing = false;
     state.synthesisToken += 1;
     state.playing = false;
     state.paused = false;
@@ -668,7 +843,9 @@
     if (state.chunkJobs[index]) return state.chunkJobs[index];
     var job = synthesizeRange(state.ranges[index]).then(function (chunk) {
       state.chunks[index] = chunk;
-      return chunk;
+      return persistGeneratedChunk(index, chunk).then(function () {
+        return chunk;
+      });
     });
     state.chunkJobs[index] = job;
     return job;
@@ -731,8 +908,142 @@
       await waitForChunkEnd();
       if (token !== state.synthesisToken || playId !== state.playId) return;
     }
+    state.finishing = true;
+    persistPosition(true);
     stopPlayback(true);
     setStatus('Finished');
+  }
+
+  async function restoreSavedPosition() {
+    var store = speechStore();
+    if (!store || typeof store.loadPosition !== 'function') {
+      state.savedPosition = null;
+      return null;
+    }
+    try {
+      var result = await store.loadPosition(currentPaperId());
+      state.savedPosition = result && result.found ? result.position : null;
+      return state.savedPosition;
+    } catch (_error) {
+      state.savedPosition = null;
+      return null;
+    }
+  }
+
+  async function restoreSavedAudio() {
+    var store = speechStore();
+    if (!store || typeof store.loadAudio !== 'function') return false;
+    bindWords();
+    if (!state.words.length) return false;
+    var speechSource = await loadSpeechSource();
+    state.bodyWordLimit = bodyLimit();
+    refreshFrontMatter();
+    alignSpeechToDisplay();
+    var ranges = sentenceRanges(0);
+    if (!ranges.length) return false;
+    var loaded = await store.loadAudio({
+      paperId: currentPaperId(),
+      settings: currentSpeechSettings(),
+    });
+    if (!loaded || !loaded.found || !loaded.chunks || !loaded.chunks.length) return false;
+    if (!loaded.ranges || loaded.ranges.length !== ranges.length) return false;
+    for (var r = 0; r < ranges.length; r++) {
+      if (!loaded.ranges[r] || loaded.ranges[r].start !== ranges[r].start || loaded.ranges[r].end !== ranges[r].end) {
+        return false;
+      }
+    }
+    var chunks = [];
+    for (var i = 0; i < loaded.chunks.length; i++) {
+      var saved = loaded.chunks[i];
+      if (!saved) {
+        chunks.push(null);
+        continue;
+      }
+      var buffer = await decodeAudio({
+        wavBase64: saved.wavBase64,
+        sampleRate: saved.result && saved.result.sampleRate,
+      });
+      chunks.push({
+        buffer: buffer,
+        timings: saved.timings && saved.timings.length ? saved.timings : [],
+        result: {
+          engine: (saved.result && saved.result.engine) || state.engine,
+          voice: (saved.result && saved.result.voice) || state.voice,
+          timing: (saved.result && saved.result.timing) || 'phoneme',
+          sampleRate: saved.result && saved.result.sampleRate,
+          duration: (saved.result && saved.result.duration) || buffer.duration,
+          wavBase64: saved.wavBase64,
+          words: (saved.result && saved.result.words) || [],
+        },
+        range: saved.range || ranges[i],
+      });
+    }
+    if (!chunks.some(Boolean)) return false;
+    state.ranges = ranges;
+    state.chunks = chunks;
+    state.chunkJobs = [];
+    state.preparedSource = speechSource;
+    state.preparedKey = currentAudioKey();
+    return true;
+  }
+
+  async function restoreSavedSession(autoplay) {
+    if (state.generating || state.installing || state.playing || state.paused) return false;
+    var viewer = viewerEl();
+    if (!viewer || viewer.dataset.pdfReady !== 'true') return false;
+    var paperId =
+      global.PdfViewer && typeof global.PdfViewer.currentPaperId === 'function'
+        ? global.PdfViewer.currentPaperId() || 'default'
+        : 'default';
+    state.paperId = paperId;
+    bindWords();
+    if (!state.words.length) return false;
+    var token = ++state.restoreToken;
+    await restoreSavedPosition();
+    if (token !== state.restoreToken) return false;
+    var restored = false;
+    try {
+      restored = await restoreSavedAudio();
+    } catch (_error) {
+      restored = false;
+    }
+    if (token !== state.restoreToken) return false;
+    var target = playbackTargetFromPosition();
+    if (target.wordIndex) highlightIndex(target.wordIndex);
+    if (restored && preparedAudioReady()) {
+      state.appliedSettings = currentSettingsFingerprint();
+      state.restoredPaperId = paperId;
+      if (autoplay) {
+        startPreparedPlayback();
+      } else {
+        setStatus('Audio ready');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  async function adoptSettingsChange() {
+    persistPosition(false);
+    stopPlayback(true);
+    clearPreparedAudio();
+    state.appliedSettings = currentSettingsFingerprint();
+    var restored = await restoreSavedSession(false);
+    if (!restored) {
+      var engine = selectedEngine();
+      if (engine && engine.available === false) {
+        setStatus(engine.reason || engine.label + ' is not installed');
+      } else {
+        setStatus('Ready');
+      }
+    }
+  }
+
+  async function fillMissingChunks() {
+    for (var i = 0; i < state.ranges.length; i++) {
+      if (!state.generating) break;
+      await ensureChunk(i);
+    }
   }
 
   async function preparePaperAudio() {
@@ -757,20 +1068,19 @@
     await ensureChunk(0);
     state.preparedKey = currentAudioKey();
     startPreparedPlayback();
-    for (var i = 1; i < ranges.length; i++) {
-      if (!state.generating) break;
-      await ensureChunk(i);
-    }
+    await fillMissingChunks();
     return speechSource;
   }
 
   function startPreparedPlayback() {
     if (state.playing || state.paused) return;
     if (!state.chunks[0]) return;
+    var target = playbackTargetFromPosition();
     stopPlayback(false);
     state.playId += 1;
     state.playFrom = playFrom;
-    playFrom(0, 0).catch(function (error) {
+    if (target.wordIndex) highlightIndex(target.wordIndex);
+    playFrom(target.chunkIndex, target.offset).catch(function (error) {
       setStatus(error && error.message ? error.message : 'Could not generate audio');
     });
   }
@@ -786,13 +1096,30 @@
       setStatus('TTS bridge unavailable');
       return;
     }
+    rememberPaperId();
+    await restoreSavedPosition();
     stopPlayback(true);
-    state.generating = true;
     state.generateStartedAt = Date.now();
-    setGeneratingUi(true);
     refreshVoiceControls();
     try {
-      await preparePaperAudio();
+      var restored = await restoreSavedAudio();
+      if (restored && preparedAudioComplete()) {
+        startPreparedPlayback();
+        if (!state.playing && !state.paused) setStatus('Audio ready');
+        return;
+      }
+      state.generating = true;
+      setGeneratingUi(true);
+      refreshVoiceControls();
+      if (restored) {
+        state.preparedKey = currentAudioKey();
+        startPreparedPlayback();
+        await fillMissingChunks();
+        if (!state.playing && !state.paused) startPreparedPlayback();
+      } else {
+        await preparePaperAudio();
+      }
+      state.appliedSettings = currentSettingsFingerprint();
       if (!state.playing && !state.paused) setStatus('Audio ready');
     } catch (error) {
       state.preparedKey = '';
@@ -828,6 +1155,7 @@
       setStatus('TTS bridge unavailable');
       return;
     }
+    rememberPaperId();
     bindWords();
     if (!state.words.length) {
       setStatus('No words to read');
@@ -840,7 +1168,15 @@
     }
 
     var startIndex = fromIndex || 0;
-    var reuse = preparedAudioReady() && startIndex === 0;
+    await restoreSavedPosition();
+    var reuse = preparedAudioReady();
+    if (!reuse) {
+      try {
+        reuse = await restoreSavedAudio();
+      } catch (_restoreError) {
+        reuse = false;
+      }
+    }
     if (state.generating && !reuse) return;
     stopPlayback(false);
     var token = ++state.synthesisToken;
@@ -864,7 +1200,17 @@
         state.preparedKey = '';
       }
       state.playFrom = playFrom;
-      await playFrom(0, 0);
+      var target = { chunkIndex: 0, offset: 0 };
+      if (reuse && fromIndex) {
+        var chunkIndex = chunkIndexForWord(fromIndex);
+        if (chunkIndex >= 0) {
+          var chunk = state.chunks[chunkIndex] || (await ensureChunk(chunkIndex));
+          target = { chunkIndex: chunkIndex, offset: offsetForWord(chunk, fromIndex) };
+        }
+      } else if (reuse) {
+        target = playbackTargetFromPosition();
+      }
+      await playFrom(target.chunkIndex, target.offset);
     } catch (error) {
       if (token !== state.synthesisToken) return;
       stopPlayback(true);
@@ -886,6 +1232,7 @@
     }
     updateButtons();
     setStatus('Paused');
+    persistPosition(false);
   }
 
   function resumeReading() {
@@ -953,6 +1300,7 @@
         setStatus(error && error.message ? error.message : 'Could not skip');
       });
     }
+    persistPosition(false);
   }
 
   function skipBack(seconds) {
@@ -1039,6 +1387,10 @@
       return;
     }
     if (state.generating && !preparedAudioReady()) return;
+    if (state.savedPosition && state.savedPosition.finished) {
+      startReading(0);
+      return;
+    }
     startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
   }
 
@@ -1317,6 +1669,7 @@
       button.setAttribute('data-voice-choice', choice.id);
       button.textContent = choice.label;
       button.addEventListener('click', function () {
+        persistPosition(false);
         stopPlayback(true);
         clearPreparedAudio();
         applyVoiceChoice(choice.id);
@@ -1326,12 +1679,7 @@
         state.installError = '';
         writePrefs();
         refreshVoiceControls();
-        var engine = selectedEngine();
-        if (engine && engine.available === false) {
-          setStatus(engine.reason || engine.label + ' is not installed');
-        } else {
-          setStatus('Ready');
-        }
+        adoptSettingsChange();
       });
       voiceChoices.appendChild(button);
     });
@@ -1373,9 +1721,11 @@
     speaker.id = 'tts-speaker';
     speaker.setAttribute('aria-label', 'Speaker or voice');
     speaker.addEventListener('change', function () {
+      persistPosition(false);
       state.voice = speaker.value;
       clearPreparedAudio();
       writePrefs();
+      adoptSettingsChange();
     });
     speakerRow.appendChild(speakerCaption);
     speakerRow.appendChild(speaker);
@@ -1399,9 +1749,19 @@
       readout.textContent = Number(value).toFixed(2) + 'x';
       input.addEventListener('input', function () {
         onInput(Number(input.value));
-        if (id === 'tts-pace') clearPreparedAudio();
         readout.textContent = Number(input.value).toFixed(2) + 'x';
         writePrefs();
+        if (id === 'tts-pace') {
+          persistPosition(false);
+          clearPreparedAudio();
+          if (state.settingsAdoptTimer) global.clearTimeout(state.settingsAdoptTimer);
+          state.settingsAdoptTimer = global.setTimeout(function () {
+            state.settingsAdoptTimer = 0;
+            adoptSettingsChange();
+          }, 220);
+        } else {
+          persistPosition(false);
+        }
       });
       row.appendChild(caption);
       row.appendChild(input);
@@ -1609,10 +1969,35 @@
     if (viewer.dataset.ttsMounted !== '1') {
       viewer.dataset.ttsMounted = '1';
       restorePrefs();
+      state.appliedSettings = currentSettingsFingerprint();
       global.document.addEventListener('paper-reader:tts-provider', function () {
-        clearPreparedAudio();
         restorePrefs();
         refreshVoiceControls();
+        if (currentSettingsFingerprint() === state.appliedSettings) return;
+        adoptSettingsChange();
+      });
+      global.document.addEventListener('paper-reader:tts-source', function () {
+        if (currentSettingsFingerprint() === state.appliedSettings) return;
+        adoptSettingsChange();
+      });
+      viewer.addEventListener('pdf-viewer:documentclosed', function () {
+        persistPosition(false);
+        state.restoreToken += 1;
+        state.paperId = '';
+        state.savedPosition = null;
+        state.restoredPaperId = '';
+        clearPreparedAudio();
+      });
+      viewer.addEventListener('pdf-viewer:documentloaded', function () {
+        rememberPaperId();
+        restoreSavedSession(true);
+      });
+      if (viewer.dataset.pdfReady === 'true') {
+        rememberPaperId();
+        restoreSavedSession(true);
+      }
+      global.addEventListener('beforeunload', function () {
+        persistPosition(false);
       });
       if (api() && typeof api().onInstallProgress === 'function') {
         api().onInstallProgress(function (progress) {

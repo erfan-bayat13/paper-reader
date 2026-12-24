@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld('paperReader', {
   clipboard: {
     writeText: (text) => ipcRenderer.invoke('clipboard:write', text),
   },
+  speech: {
+    status: (payload) => ipcRenderer.invoke('speech:status', payload),
+    loadAudio: (payload) => ipcRenderer.invoke('speech:load-audio', payload),
+    saveChunk: (payload) => ipcRenderer.invoke('speech:save-chunk', payload),
+    loadPosition: (paperId) => ipcRenderer.invoke('speech:load-position', paperId),
+    savePosition: (payload) => ipcRenderer.invoke('speech:save-position', payload),
+  },
   library: {
     list: () => ipcRenderer.invoke('library:list'),
     importPdfs: () => ipcRenderer.invoke('library:import-pdfs'),
