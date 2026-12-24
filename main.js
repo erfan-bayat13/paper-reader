@@ -31,6 +31,8 @@ let mainWindow = null;
 let core = null;
 let coreBuffer = '';
 let nextId = 1;
+let coreStopping = false;
+let coreRestarts = 0;
 /** @type {Map<number, {resolve: Function, reject: Function}>} */
 const pending = new Map();
 
@@ -48,11 +50,36 @@ function coreBinary() {
   return candidates.find((file) => fs.existsSync(file));
 }
 
+function ignorePipeError(error) {
+  if (!error || error.code === 'EPIPE' || error.code === 'ECONNRESET' || error.code === 'ERR_STREAM_DESTROYED') {
+    return;
+  }
+  console.error(error);
+}
+
+function watchPipe(stream) {
+  if (stream && typeof stream.on === 'function') {
+    stream.on('error', ignorePipeError);
+  }
+}
+
+function rejectPending(error) {
+  for (const waiter of pending.values()) {
+    waiter.reject(error);
+  }
+  pending.clear();
+}
+
 function sendCore(message) {
-  if (!core || !core.stdin.writable) {
+  if (!core || !core.stdin || core.stdin.destroyed || !core.stdin.writable) {
     throw new Error('Paper Reader core is not running.');
   }
-  core.stdin.write(JSON.stringify(message) + '\n');
+  try {
+    core.stdin.write(JSON.stringify(message) + '\n');
+  } catch (error) {
+    ignorePipeError(error);
+    throw new Error('Paper Reader core is not running.');
+  }
 }
 
 async function keyCrypto(op, value) {
@@ -86,6 +113,9 @@ function startCore() {
       PAPER_READER_RESOURCES: app.isPackaged ? process.resourcesPath : __dirname,
     },
   });
+  watchPipe(core.stdin);
+  watchPipe(core.stdout);
+  watchPipe(core.stderr);
   core.stdout.setEncoding('utf8');
   core.stdout.on('data', (chunk) => {
     coreBuffer += chunk;
@@ -94,6 +124,7 @@ function startCore() {
       const line = coreBuffer.slice(0, newline).trim();
       coreBuffer = coreBuffer.slice(newline + 1);
       if (line) {
+        coreRestarts = 0;
         handleCoreLine(line);
       }
       newline = coreBuffer.indexOf('\n');
@@ -101,14 +132,27 @@ function startCore() {
   });
   core.stderr.setEncoding('utf8');
   core.stderr.on('data', (chunk) => {
-    console.error('[core]', String(chunk).trimEnd());
+    try {
+      console.error('[core]', String(chunk).trimEnd());
+    } catch (error) {
+      ignorePipeError(error);
+    }
+  });
+  core.on('error', (error) => {
+    ignorePipeError(error);
   });
   core.on('exit', (code) => {
     core = null;
-    for (const waiter of pending.values()) {
-      waiter.reject(new Error('Paper Reader core exited (' + code + ')'));
+    coreBuffer = '';
+    rejectPending(new Error('Paper Reader core exited (' + code + ')'));
+    if (!coreStopping && BrowserWindow.getAllWindows().length > 0 && coreRestarts < 3) {
+      coreRestarts += 1;
+      try {
+        startCore();
+      } catch (error) {
+        console.error(error);
+      }
     }
-    pending.clear();
   });
 }
 
@@ -158,6 +202,9 @@ function invokeCore(method, params) {
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
+      if (!core && !coreStopping) {
+        startCore();
+      }
       sendCore({ id: id, method: method, params: params === undefined ? null : params });
     } catch (error) {
       pending.delete(id);
@@ -332,22 +379,45 @@ ipcMain.handle('library:import-pdfs', async (event) => {
 
 app.whenReady().then(() => {
   applyAppIcon();
+  watchPipe(process.stdout);
+  watchPipe(process.stderr);
   startCore();
   createWindow();
 
   app.on('activate', () => {
+    if (!core) {
+      coreStopping = false;
+      coreRestarts = 0;
+      try {
+        startCore();
+      } catch (error) {
+        console.error(error);
+      }
+    }
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
 });
 
+app.on('before-quit', () => {
+  coreStopping = true;
+});
+
 app.on('window-all-closed', () => {
+  coreStopping = true;
   if (core) {
-    core.kill();
+    try {
+      core.kill();
+    } catch (error) {
+      ignorePipeError(error);
+    }
     core = null;
   }
+  rejectPending(new Error('Paper Reader core is not running.'));
   if (process.platform !== 'darwin') {
     app.quit();
+  } else {
+    coreStopping = false;
   }
 });

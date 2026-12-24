@@ -33,6 +33,15 @@ contextBridge.exposeInMainWorld('paperReader', {
         ipcRenderer.removeListener('tts:install-progress', listener);
       };
     },
+    onSpeechStream: (callback) => {
+      const listener = (_event, payload) => {
+        callback(payload || {});
+      };
+      ipcRenderer.on('tts:speech-stream', listener);
+      return () => {
+        ipcRenderer.removeListener('tts:speech-stream', listener);
+      };
+    },
   },
   providers: {
     status: () => ipcRenderer.invoke('providers:status'),

@@ -86,6 +86,11 @@
     appliedSettings: '',
     restoredPaperId: '',
     finishing: false,
+    gradiumStreams: {},
+    streamSources: [],
+    streamNextTime: 0,
+    streamEnded: false,
+    streamIndex: -1,
   };
 
   function speechSkip() {
@@ -480,6 +485,21 @@
   }
 
   function stopSource() {
+    var sources = state.streamSources || [];
+    state.streamSources = [];
+    sources.forEach(function (source) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch (_error) {
+        /* already stopped */
+      }
+      try {
+        source.disconnect();
+      } catch (_disconnectError) {
+        /* already disconnected */
+      }
+    });
     if (state.source) {
       try {
         state.source.onended = null;
@@ -502,6 +522,8 @@
     state.paused = false;
     state.waitingForAudio = false;
     state.chunkEnded = false;
+    state.streamIndex = -1;
+    state.streamEnded = false;
     state.offset = 0;
     notifyResumeWaiters();
     if (typeof state.onChunkEnded === 'function') {
@@ -602,6 +624,230 @@
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     var context = ensureAudioContext(result && result.sampleRate);
     return context.decodeAudioData(bytes.buffer.slice(0));
+  }
+
+  function decodeBase64Bytes(base64) {
+    var binary = global.atob(String(base64 || ''));
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function pcmBytesToBuffer(bytes, sampleRate) {
+    var rate = Number(sampleRate) || 48000;
+    var samples = Math.floor((bytes && bytes.length ? bytes.length : 0) / 2);
+    var context = ensureAudioContext(rate);
+    var buffer = context.createBuffer(1, Math.max(samples, 1), rate);
+    var channel = buffer.getChannelData(0);
+    if (!samples) return buffer;
+    var view = new DataView(bytes.buffer, bytes.byteOffset, samples * 2);
+    for (var i = 0; i < samples; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
+    return buffer;
+  }
+
+  function concatByteArrays(parts) {
+    var total = 0;
+    (parts || []).forEach(function (part) {
+      total += part.length;
+    });
+    var out = new Uint8Array(total);
+    var offset = 0;
+    (parts || []).forEach(function (part) {
+      out.set(part, offset);
+      offset += part.length;
+    });
+    return out;
+  }
+
+  function gradiumStreamFor(index) {
+    return state.gradiumStreams[index] || null;
+  }
+
+  function notifyGradiumStream(index) {
+    var stream = gradiumStreamFor(index);
+    if (!stream) return;
+    var waiters = stream.waiters || [];
+    stream.waiters = [];
+    waiters.forEach(function (resolve) {
+      resolve();
+    });
+  }
+
+  function bindGradiumStream(index, streamId) {
+    state.gradiumStreams[index] = {
+      streamId: streamId,
+      parts: [],
+      words: [],
+      bytes: 0,
+      ended: false,
+      error: '',
+      waiters: [],
+    };
+  }
+
+  function onGradiumStreamEvent(payload) {
+    var streamId = payload && payload.streamId;
+    if (!streamId) return;
+    var index = -1;
+    Object.keys(state.gradiumStreams).forEach(function (key) {
+      if (state.gradiumStreams[key] && state.gradiumStreams[key].streamId === streamId) index = Number(key);
+    });
+    if (index < 0) return;
+    var stream = state.gradiumStreams[index];
+    if (payload.kind === 'audio' && payload.pcmBase64) {
+      var bytes = decodeBase64Bytes(payload.pcmBase64);
+      stream.parts.push(bytes);
+      stream.bytes += bytes.length;
+      if (state.streamIndex === index && state.playing && !state.paused) {
+        scheduleGradiumPcm(bytes, payload.sampleRate || 48000);
+      }
+    } else if (payload.kind === 'text' && payload.text) {
+      stream.words.push({
+        text: String(payload.text),
+        start: Number(payload.start) || 0,
+        end: Number(payload.end) || 0,
+      });
+      if (state.streamIndex === index) refreshGradiumStreamTimings(index);
+    } else if (payload.kind === 'end') {
+      stream.ended = true;
+      if (state.streamIndex === index) {
+        materializeGradiumBuffer(index);
+        finishGradiumStreamIfDrained();
+      }
+    } else if (payload.kind === 'error') {
+      stream.error = payload.error || 'Gradium TTS failed.';
+      stream.ended = true;
+    }
+    notifyGradiumStream(index);
+  }
+
+  function refreshGradiumStreamTimings(index) {
+    var stream = gradiumStreamFor(index);
+    var range = state.ranges[index];
+    if (!stream || !range) return;
+    var plan = speechPlan();
+    var duration = stream.bytes / (48000 * 2);
+    var sourceWords = stream.words;
+    if (!sourceWords.length && plan && typeof plan.evenWordTimings === 'function') {
+      var parts = typeof plan.splitSpeechWords === 'function'
+        ? plan.splitSpeechWords(rangeText(range))
+        : rangeText(range).split(/\s+/).filter(Boolean);
+      sourceWords = plan.evenWordTimings(parts, duration || 0.05);
+    }
+    state.timings = alignTimingsToRange(range, sourceWords, duration || 0.05, duration || 0.05);
+    state.duration = Math.max(state.duration || 0, duration);
+  }
+
+  function scheduleGradiumPcm(bytes, sampleRate) {
+    if (!bytes || !bytes.length || state.paused) return;
+    var buffer = pcmBytesToBuffer(bytes, sampleRate);
+    resumeAudio();
+    var source = state.audioContext.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = playbackRate();
+    source.connect(state.audioContext.destination);
+    var startAt = Math.max(state.audioContext.currentTime, state.streamNextTime || 0);
+    source.start(startAt);
+    state.streamNextTime = startAt + buffer.duration / playbackRate();
+    state.streamSources.push(source);
+    state.source = source;
+    var stream = gradiumStreamFor(state.streamIndex);
+    state.duration = Math.max(state.duration || 0, stream ? stream.bytes / (48000 * 2) : buffer.duration);
+    source.onended = function () {
+      if (state.source === source) state.source = null;
+      finishGradiumStreamIfDrained();
+    };
+    if (!state.tickTimer) state.tickTimer = global.setTimeout(tick, 0);
+  }
+
+  function finishGradiumStreamIfDrained() {
+    var stream = gradiumStreamFor(state.streamIndex);
+    if (!stream || !stream.ended || state.paused) return;
+    if (state.audioContext && state.streamNextTime > state.audioContext.currentTime + 0.03) return;
+    if (!state.playing) return;
+    state.chunkEnded = true;
+    state.streamEnded = true;
+    if (typeof state.onChunkEnded === 'function') state.onChunkEnded();
+  }
+
+  function materializeGradiumBuffer(index) {
+    var stream = gradiumStreamFor(index);
+    if (!stream || !stream.bytes) return;
+    state.buffer = pcmBytesToBuffer(concatByteArrays(stream.parts), 48000);
+    state.duration = state.buffer.duration;
+  }
+
+  function playGradiumStream(index, offsetSeconds) {
+    var stream = gradiumStreamFor(index);
+    if (!stream) return false;
+    stopSource();
+    ensureAudioContext(48000);
+    if (state.paused) return true;
+    resumeAudio();
+    state.streamIndex = index;
+    state.streamSources = [];
+    state.streamEnded = false;
+    state.chunkEnded = false;
+    state.playing = true;
+    state.paused = false;
+    state.offset = Math.max(0, Number(offsetSeconds) || 0);
+    state.startedAt = state.audioContext.currentTime;
+    state.streamNextTime = state.audioContext.currentTime;
+    var collected = concatByteArrays(stream.parts);
+    var skip = Math.floor(state.offset * 48000) * 2;
+    if (skip > 0 && skip < collected.length) collected = collected.slice(skip);
+    else if (skip >= collected.length) collected = new Uint8Array(0);
+    if (collected.length) scheduleGradiumPcm(collected, 48000);
+    refreshGradiumStreamTimings(index);
+    if (stream.ended) finishGradiumStreamIfDrained();
+    updateButtons();
+    cancelTick();
+    state.tickTimer = global.setTimeout(tick, 0);
+    return true;
+  }
+
+  function waitForGradiumReady(index) {
+    if (state.chunks[index] && state.chunks[index].buffer) return Promise.resolve(state.chunks[index]);
+    var stream = gradiumStreamFor(index);
+    if (stream && (stream.bytes > 0 || stream.ended)) return Promise.resolve(state.chunks[index] || stream);
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function check() {
+        if (settled) return;
+        if (state.chunks[index] && state.chunks[index].buffer) {
+          settled = true;
+          resolve(state.chunks[index]);
+          return;
+        }
+        var current = gradiumStreamFor(index);
+        if (current && current.bytes > 0) {
+          settled = true;
+          resolve(current);
+          return;
+        }
+        if (current && current.ended && current.error) {
+          settled = true;
+          reject(new Error(current.error));
+        }
+      }
+      if (stream) stream.waiters.push(check);
+      ensureChunk(index).then(check).catch(function (error) {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      });
+      check();
+    });
+  }
+
+  function prefetchChunks(fromIndex) {
+    var start = Math.max(0, Number(fromIndex) || 0);
+    for (var i = start; i < state.ranges.length && i < start + 3; i++) {
+      if (!state.chunks[i] && state.ranges[i]) {
+        ensureChunk(i).catch(function () {});
+      }
+    }
   }
 
   function padHeadingBuffer(buffer, leadSeconds, trailSeconds) {
@@ -792,6 +1038,19 @@
     if (!tts) throw new Error('TTS bridge unavailable');
     var provider = currentProvider();
     var payload = speechPayload(rangeText(range), provider, range);
+    if (provider === 'gradium') {
+      payload.streamId = 'g-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+      var streamIndex = state.ranges.indexOf(range);
+      if (streamIndex < 0) {
+        for (var rangeIndex = 0; rangeIndex < state.ranges.length; rangeIndex++) {
+          if (state.ranges[rangeIndex] && range && state.ranges[rangeIndex].start === range.start && state.ranges[rangeIndex].end === range.end) {
+            streamIndex = rangeIndex;
+            break;
+          }
+        }
+      }
+      if (streamIndex >= 0) bindGradiumStream(streamIndex, payload.streamId);
+    }
     var result = await tts.synthesize(payload);
     if (!result || result.ok === false) {
       throw new Error((result && result.error) || 'Could not generate audio');
@@ -841,6 +1100,7 @@
     state.timings = chunk.timings;
     state.timingMode = chunk.result.timing || 'phoneme';
     state.chunkEnded = false;
+    state.streamIndex = -1;
     playBuffer(chunk.buffer, offsetSeconds || 0);
     var plan = speechPlan();
     var startIndex = plan && typeof plan.playStartIndex === 'function'
@@ -864,6 +1124,14 @@
         (speechSource === 'arxiv' ? ' · arXiv text' : '') +
         (chunk.result.timing === 'estimated' ? ' · estimated timing' : '')
     );
+  }
+
+  function playChunkStatus(speechSource) {
+    if (state.generating) {
+      setStatus('Generating audio');
+      return;
+    }
+    setStatus('gradium' + (speechSource === 'arxiv' ? ' · arXiv text' : ''));
   }
 
   function ensureChunk(index) {
@@ -929,7 +1197,13 @@
       if (action.do === 'synthesize') {
         state.waitingForAudio = true;
         if (!state.generating) setGeneratingUi(true);
-        var chunk = nextChunk ? await nextChunk : await ensureChunk(action.index);
+        prefetchChunks(action.index);
+        var chunk = null;
+        if (currentProvider() === 'gradium' && !(state.chunks[action.index] && state.chunks[action.index].buffer)) {
+          chunk = await waitForGradiumReady(action.index);
+        } else {
+          chunk = nextChunk ? await nextChunk : await ensureChunk(action.index);
+        }
         nextChunk = null;
         state.waitingForAudio = false;
         if (!state.generating) setGeneratingUi(false);
@@ -942,11 +1216,18 @@
       if (action.do === 'play') {
         await waitWhilePaused(playId, token);
         if (token !== state.synthesisToken || playId !== state.playId) return;
-        var prefetch = playback.prefetchIndex();
-        if (prefetch >= 0 && !state.chunks[prefetch]) nextChunk = ensureChunk(prefetch);
-        else nextChunk = null;
+        prefetchChunks(action.index + 1);
+        nextChunk = null;
         state.chunkIndex = action.index;
-        playChunk(state.chunks[action.index], speechSource, action.offset || 0);
+        if (state.chunks[action.index] && state.chunks[action.index].buffer) {
+          playChunk(state.chunks[action.index], speechSource, action.offset || 0);
+        } else if (!playGradiumStream(action.index, action.offset || 0)) {
+          var readyChunk = await ensureChunk(action.index);
+          if (token !== state.synthesisToken || playId !== state.playId) return;
+          playChunk(readyChunk, speechSource, action.offset || 0);
+        } else {
+          playChunkStatus(speechSource);
+        }
         await waitForChunkEnd();
         if (token !== state.synthesisToken || playId !== state.playId) return;
         action = playback.event(playId, token, 'ended');
@@ -1120,7 +1401,9 @@
       return null;
     });
     state.chunkJobs = [];
-    await ensureChunk(0);
+    state.gradiumStreams = {};
+    prefetchChunks(0);
+    if (currentProvider() !== 'gradium') await ensureChunk(0);
     state.preparedKey = currentAudioKey();
     startPreparedPlayback();
     await fillMissingChunks();
@@ -1129,7 +1412,7 @@
 
   function startPreparedPlayback() {
     if (state.playing || state.paused) return;
-    if (!state.chunks[0]) return;
+    if (!state.ranges.length) return;
     var target = playbackTargetFromPosition();
     stopPlayback(false);
     state.playId += 1;
@@ -1252,6 +1535,8 @@
           return null;
         });
         state.chunkJobs = [];
+        state.gradiumStreams = {};
+        prefetchChunks(0);
         state.chunkIndex = 0;
         state.preparedKey = '';
       }
@@ -1295,15 +1580,21 @@
     state.paused = false;
     if (global.SpeechPlayback) global.SpeechPlayback.resume();
     notifyResumeWaiters();
-    if (state.waitingForAudio || state.chunkEnded || !state.buffer) {
+    if (state.waitingForAudio || state.chunkEnded || (!state.buffer && state.streamIndex < 0)) {
       updateButtons();
       setStatus(state.generating ? 'Generating audio' : 'Reading');
       return;
     }
+    if (state.streamIndex >= 0 && !(state.chunks[state.streamIndex] && state.chunks[state.streamIndex].buffer)) {
+      playGradiumStream(state.streamIndex, state.offset);
+      setStatus('Reading');
+      return;
+    }
     var plan = speechPlan();
+    var resumeDuration = state.buffer ? state.buffer.duration : state.duration;
     var atEnd = plan && typeof plan.resumeReachesEnd === 'function'
-      ? plan.resumeReachesEnd(state.offset, state.buffer.duration)
-      : state.offset >= Math.max(0, state.buffer.duration - 0.02);
+      ? plan.resumeReachesEnd(state.offset, resumeDuration)
+      : state.offset >= Math.max(0, resumeDuration - 0.02);
     if (atEnd) {
       state.chunkEnded = true;
       if (typeof state.onChunkEnded === 'function') state.onChunkEnded();
@@ -2106,6 +2397,9 @@
           if (!state.installing) return;
           if (progress && progress.message) setStatus(progress.message);
         });
+      }
+      if (api() && typeof api().onSpeechStream === 'function') {
+        api().onSpeechStream(onGradiumStreamEvent);
       }
       var observer = new MutationObserver(function () {
         syncViewer();

@@ -95,14 +95,31 @@ impl TtsWorker {
         self.pending.lock().await.insert(id, tx);
         let mut message = payload;
         message["id"] = json!(id);
-        let stdin = self.stdin.as_mut().ok_or_else(|| "TTS worker is not running".to_string())?;
-        stdin
-            .write_all(format!("{}\n", message).as_bytes())
-            .await
-            .map_err(|error| error.to_string())?;
-        stdin.flush().await.map_err(|error| error.to_string())?;
+        if let Err(error) = write_worker_message(self, &message).await {
+            self.pending.lock().await.remove(&id);
+            self.stop().await;
+            self.ensure(paths).await?;
+            let retry_id = self.next_id;
+            self.next_id += 1;
+            let (retry_tx, retry_rx) = oneshot::channel();
+            self.pending.lock().await.insert(retry_id, retry_tx);
+            message["id"] = json!(retry_id);
+            write_worker_message(self, &message)
+                .await
+                .map_err(|retry_error| format!("{error}; {retry_error}"))?;
+            return retry_rx.await.map_err(|_| "TTS worker stopped".to_string());
+        }
         rx.await.map_err(|_| "TTS worker stopped".to_string())
     }
+}
+
+async fn write_worker_message(worker: &mut TtsWorker, message: &Value) -> Result<(), String> {
+    let stdin = worker.stdin.as_mut().ok_or_else(|| "TTS worker is not running".to_string())?;
+    stdin
+        .write_all(format!("{}\n", message).as_bytes())
+        .await
+        .map_err(|error| error.to_string())?;
+    stdin.flush().await.map_err(|error| error.to_string())
 }
 
 fn heading_adjusted(body: &Value, min: f64, max: f64) -> Option<f64> {
@@ -126,13 +143,21 @@ fn audio_payload(engine: &str, voice: &str, mime: &str, audio: &[u8], timing: &s
     })
 }
 
-pub async fn synthesize(body: &Value, secrets: &Value, worker: &mut TtsWorker, paths: &RuntimePaths) -> Value {
-    let provider = body
-        .get("provider")
+pub fn requested_provider(body: &Value, secrets: &Value) -> String {
+    body.get("provider")
         .and_then(|v| v.as_str())
-        .unwrap_or(secrets["tts"]["provider"].as_str().unwrap_or("local"));
+        .unwrap_or(secrets["tts"]["provider"].as_str().unwrap_or("local"))
+        .to_string()
+}
+
+pub async fn synthesize<E, Fut>(body: &Value, secrets: &Value, worker: &mut TtsWorker, paths: &RuntimePaths, emit: E) -> Value
+where
+    E: Fn(Value) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let provider = requested_provider(body, secrets);
     if provider != "local" {
-        return match synthesize_external(body, secrets, provider).await {
+        return match synthesize_external(body, secrets, &provider, &emit).await {
             Ok(value) => value,
             Err(error) => json!({ "ok": false, "error": error }),
         };
@@ -143,7 +168,7 @@ pub async fn synthesize(body: &Value, secrets: &Value, worker: &mut TtsWorker, p
                 let mut cloned = body.clone();
                 cloned["provider"] = json!("elevenlabs");
                 cloned["voiceId"] = selected.get("voiceId").cloned().unwrap_or(json!(""));
-                return match synthesize_external(&cloned, secrets, "elevenlabs").await {
+                return match synthesize_external(&cloned, secrets, "elevenlabs", &emit).await {
                     Ok(value) => value,
                     Err(error) => json!({ "ok": false, "error": error }),
                 };
@@ -213,7 +238,11 @@ pub async fn synthesize(body: &Value, secrets: &Value, worker: &mut TtsWorker, p
     }
 }
 
-async fn synthesize_external(body: &Value, secrets: &Value, provider: &str) -> Result<Value, String> {
+async fn synthesize_external<E, Fut>(body: &Value, secrets: &Value, provider: &str, emit: &E) -> Result<Value, String>
+where
+    E: Fn(Value) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
     let slot = &secrets["tts"]["providers"][provider];
     let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
     match provider {
@@ -299,27 +328,10 @@ async fn synthesize_external(body: &Value, secrets: &Value, provider: &str) -> R
             if !response.status().is_success() {
                 return Err(format!("Gradium TTS failed ({})", response.status().as_u16()));
             }
-            let raw = response.text().await.map_err(|error| error.to_string())?;
-            let messages: Vec<Value> = if raw.trim_start().starts_with('[') {
-                serde_json::from_str(&raw).unwrap_or_default()
-            } else {
-                raw.lines().filter(|line| !line.trim().is_empty()).filter_map(|line| serde_json::from_str(line).ok()).collect()
-            };
-            let mut pcm = Vec::new();
-            let mut words = Vec::new();
-            for message in messages {
-                if message["type"] == "audio" {
-                    if let Some(encoded) = message.get("audio").and_then(|v| v.as_str()) {
-                        pcm.extend(base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default());
-                    }
-                }
-                if message["type"] == "text" {
-                    words.push(json!({
-                        "text": message.get("text").and_then(|v| v.as_str()).unwrap_or(""),
-                        "start": message.get("start_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                        "end": message.get("stop_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                    }));
-                }
+            let stream_id = body.get("streamId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let (pcm, words) = read_gradium_stream(response, &stream_id, emit).await?;
+            if pcm.is_empty() {
+                return Err("Gradium returned empty audio.".into());
             }
             let wav = pcm_to_wav(&pcm, 48000);
             let aligned = timings_from_word_segments(&text, &json!(words));
@@ -380,6 +392,118 @@ async fn synthesize_external(body: &Value, secrets: &Value, provider: &str) -> R
         }
         _ => Err("External speech failed".into()),
     }
+}
+
+fn apply_gradium_message(message: &Value, pcm: &mut Vec<u8>, words: &mut Vec<Value>) -> Result<Option<Value>, String> {
+    if message["type"] == "error" {
+        return Err(message
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Gradium TTS failed.")
+            .to_string());
+    }
+    if message["type"] == "audio" {
+        if let Some(encoded) = message.get("audio").and_then(|v| v.as_str()) {
+            let decoded = base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default();
+            if !decoded.is_empty() {
+                pcm.extend_from_slice(&decoded);
+                return Ok(Some(json!({
+                    "kind": "audio",
+                    "pcmBase64": encoded,
+                    "sampleRate": 48000,
+                    "start": message.get("start_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    "end": message.get("stop_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                })));
+            }
+        }
+    }
+    if message["type"] == "text" {
+        let word = json!({
+            "text": message.get("text").and_then(|v| v.as_str()).unwrap_or(""),
+            "start": message.get("start_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            "end": message.get("stop_s").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        });
+        words.push(word.clone());
+        return Ok(Some(json!({
+            "kind": "text",
+            "text": word["text"],
+            "start": word["start"],
+            "end": word["end"],
+        })));
+    }
+    Ok(None)
+}
+
+async fn read_gradium_stream<E, Fut>(mut response: reqwest::Response, stream_id: &str, emit: &E) -> Result<(Vec<u8>, Vec<Value>), String>
+where
+    E: Fn(Value) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let mut pending = Vec::new();
+    let mut pcm = Vec::new();
+    let mut words = Vec::new();
+    let mut raw = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        raw.extend_from_slice(&chunk);
+        pending.extend_from_slice(&chunk);
+        while let Some(newline) = pending.iter().position(|byte| *byte == b'\n') {
+            let line = pending.drain(..=newline).collect::<Vec<u8>>();
+            let text = String::from_utf8_lossy(&line);
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed.starts_with('[') {
+                continue;
+            }
+            if let Ok(message) = serde_json::from_str::<Value>(trimmed) {
+                if let Some(event) = apply_gradium_message(&message, &mut pcm, &mut words)? {
+                    if !stream_id.is_empty() {
+                        let mut payload = event;
+                        payload["streamId"] = json!(stream_id);
+                        emit(payload).await;
+                    }
+                }
+            }
+        }
+    }
+    if pcm.is_empty() {
+        let text = String::from_utf8_lossy(&raw);
+        let trimmed = text.trim();
+        let messages: Vec<Value> = if trimmed.starts_with('[') {
+            serde_json::from_str(trimmed).unwrap_or_default()
+        } else {
+            trimmed
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect()
+        };
+        for message in messages {
+            if let Some(event) = apply_gradium_message(&message, &mut pcm, &mut words)? {
+                if !stream_id.is_empty() {
+                    let mut payload = event;
+                    payload["streamId"] = json!(stream_id);
+                    emit(payload).await;
+                }
+            }
+        }
+    } else if !pending.is_empty() {
+        let text = String::from_utf8_lossy(&pending);
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            if let Ok(message) = serde_json::from_str::<Value>(trimmed) {
+                if let Some(event) = apply_gradium_message(&message, &mut pcm, &mut words)? {
+                    if !stream_id.is_empty() {
+                        let mut payload = event;
+                        payload["streamId"] = json!(stream_id);
+                        emit(payload).await;
+                    }
+                }
+            }
+        }
+    }
+    if !stream_id.is_empty() {
+        emit(json!({ "streamId": stream_id, "kind": "end" })).await;
+    }
+    Ok((pcm, words))
 }
 
 fn pcm_to_wav(pcm: &[u8], sample_rate: u32) -> Vec<u8> {

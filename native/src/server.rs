@@ -7,7 +7,7 @@ use crate::providers::catalog;
 use crate::secrets::SecretStore;
 use crate::speech_cache::{load_audio, load_position, save_chunk, save_position, saved_audio_status};
 use crate::speech_skip::{strip_speech_text, words_from_json, skip_front_matter_words, skip_trailing_words, front_matter_range};
-use crate::tts::{synthesize, TtsWorker};
+use crate::tts::{requested_provider, synthesize, TtsWorker};
 use crate::tts_setup::{inspect_local_speech, install_voice, setup_speech};
 use crate::voices;
 use base64::Engine;
@@ -151,7 +151,7 @@ impl AppState {
     }
 }
 
-async fn handle(state: &AppState, method: &str, params: Value) -> Result<Value, String> {
+async fn handle(state: &Arc<AppState>, method: &str, params: Value) -> Result<Value, String> {
     match method {
         "tts:catalog" => {
             let secrets = state.load_secrets().await.unwrap_or(json!({}));
@@ -206,8 +206,21 @@ async fn handle(state: &AppState, method: &str, params: Value) -> Result<Value, 
         }
         "tts:synthesize" => {
             let secrets = state.load_secrets().await.unwrap_or(json!({ "tts": { "provider": "local", "providers": {} } }));
-            let mut worker = state.worker.lock().await;
-            Ok(synthesize(&params, &secrets, &mut worker, &state.paths).await)
+            let provider = requested_provider(&params, &secrets);
+            let emit_state = state.clone();
+            let emit = |payload: Value| {
+                let emit_state = emit_state.clone();
+                async move {
+                    emit_state.emit("tts:speech-stream", payload).await;
+                }
+            };
+            if provider == "local" {
+                let mut worker = state.worker.lock().await;
+                Ok(synthesize(&params, &secrets, &mut worker, &state.paths, emit).await)
+            } else {
+                let mut worker = TtsWorker::new();
+                Ok(synthesize(&params, &secrets, &mut worker, &state.paths, emit).await)
+            }
         }
         "annotations:load" => Ok(state.annotations.load()),
         "annotations:save" => Ok(state.annotations.save(&params)),
