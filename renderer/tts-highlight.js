@@ -132,29 +132,15 @@
     return 'default';
   }
 
-  function hashText(text) {
-    var source = String(text || '');
-    var hash = 2166136261;
-    for (var i = 0; i < source.length; i++) {
-      hash ^= source.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16) + ':' + source.length;
-  }
-
   function speechTextKey() {
-    if (state.speechWords && state.speechWords.length) {
-      return 'arxiv:' + hashText(state.speechWords.join(' '));
-    }
-    var spoken = [];
-    var limit = readableWordCount();
-    for (var i = 0; i < limit; i++) {
-      if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
-        continue;
-      }
-      spoken.push((state.words[i] && state.words[i].text) || '');
-    }
-    return 'pdf:' + hashText(spoken.join(' '));
+    var plan = speechPlan();
+    if (!plan || typeof plan.speechTextKey !== 'function') return '';
+    return plan.speechTextKey(
+      state.words || [],
+      state.speechWords || [],
+      readableWordCount(),
+      state.frontMatter
+    );
   }
 
   function currentSpeechSettings() {
@@ -171,7 +157,15 @@
 
   function currentSettingsFingerprint() {
     var settings = currentSpeechSettings();
-    return [settings.provider, settings.engine, settings.voice, String(settings.pace), settings.source].join('|');
+    var plan = speechPlan();
+    if (!plan || typeof plan.settingsFingerprint !== 'function') return '';
+    return plan.settingsFingerprint(
+      settings.provider,
+      settings.engine,
+      settings.voice,
+      String(settings.pace),
+      settings.source
+    );
   }
 
   function rememberPaperId() {
@@ -686,26 +680,16 @@
     ) || [];
   }
 
-  function displayWordsForRange(range) {
-    return state.words.slice(range.start, range.end).map(function (word) {
-      return word.text;
-    });
-  }
-
-  function speechIndexForDisplay(displayIndex) {
-    if (!state.speechWords || !state.speechWords.length) return displayIndex;
-    var plan = speechPlan();
-    if (!plan) return displayIndex;
-    return plan.speechIndexForDisplay(state.speechToDisplay || [], state.speechWords.length, displayIndex);
-  }
-
   function rangeText(range) {
-    if (state.speechWords && state.speechWords.length) {
-      var start = speechIndexForDisplay(range.start);
-      var end = Math.max(start + 1, speechIndexForDisplay(range.end));
-      return state.speechWords.slice(start, end).join(' ');
-    }
-    return displayWordsForRange(range).join(' ');
+    var plan = speechPlan();
+    if (!plan || typeof plan.rangeSpeechText !== 'function') return '';
+    return plan.rangeSpeechText(
+      state.words || [],
+      range.start,
+      range.end,
+      state.speechWords || [],
+      state.speechToDisplay || []
+    );
   }
 
   function alignSpeechToDisplay() {

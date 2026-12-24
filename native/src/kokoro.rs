@@ -50,6 +50,14 @@ pub fn kokoro_voices(models_dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+pub fn warm_kokoro(app_root: &Path, models_dir: &Path) -> Result<(), String> {
+    let mut slot = engine_slot().lock().map_err(|error| error.to_string())?;
+    if slot.is_none() {
+        *slot = Some(KokoroEngine::load(app_root, models_dir)?);
+    }
+    Ok(())
+}
+
 pub fn synthesize_kokoro(
     app_root: &Path,
     models_dir: &Path,

@@ -1,6 +1,8 @@
 mod citation;
+mod latex;
 mod paper_search;
 mod playback;
+mod speech_keys;
 mod speech_headings;
 mod speech_plan;
 mod speech_skip;
@@ -288,4 +290,41 @@ pub fn extract_citation_details_js(pages_js: JsValue) -> JsValue {
 #[wasm_bindgen(js_name = parseReferenceFields)]
 pub fn parse_reference_fields_js(text: &str) -> JsValue {
     to_js(&citation::parse_reference_fields(text))
+}
+
+#[wasm_bindgen(js_name = hashSpeechText)]
+pub fn hash_speech_text_js(text: &str) -> String {
+    speech_keys::hash_text(text)
+}
+
+#[wasm_bindgen(js_name = speechTextKey)]
+pub fn speech_text_key_js(words_js: JsValue, speech_js: JsValue, limit: usize, front_js: JsValue) -> String {
+    let words_json: serde_json::Value = serde_wasm_bindgen::from_value(words_js).unwrap_or(serde_json::Value::Null);
+    let speech: Vec<String> = serde_wasm_bindgen::from_value(speech_js).unwrap_or_default();
+    let front: Option<FrontMatterRange> = serde_wasm_bindgen::from_value(front_js).ok().flatten();
+    speech_keys::speech_text_key(&speech_keys::words(&words_json), &speech, limit, front.as_ref())
+}
+
+#[wasm_bindgen(js_name = settingsFingerprint)]
+pub fn settings_fingerprint_js(provider: &str, engine: &str, voice: &str, pace: &str, source: &str) -> String {
+    speech_keys::settings_fingerprint(provider, engine, voice, pace, source)
+}
+
+#[wasm_bindgen(js_name = rangeSpeechText)]
+pub fn range_speech_text_js(
+    words_js: JsValue,
+    start: usize,
+    end: usize,
+    speech_js: JsValue,
+    map_js: JsValue,
+) -> String {
+    let words_json: serde_json::Value = serde_wasm_bindgen::from_value(words_js).unwrap_or(serde_json::Value::Null);
+    let speech: Vec<String> = serde_wasm_bindgen::from_value(speech_js).unwrap_or_default();
+    let map: Vec<usize> = serde_wasm_bindgen::from_value(map_js).unwrap_or_default();
+    speech_keys::range_speech_text(&speech_keys::words(&words_json), start, end, &speech, &map)
+}
+
+#[wasm_bindgen(js_name = toLatex)]
+pub fn to_latex_js(text: &str) -> String {
+    latex::to_latex(text)
 }

@@ -148,6 +148,26 @@ let wasm_bindgen = (function(exports) {
     exports.frontMatterRange = frontMatterRange;
 
     /**
+     * @param {string} text
+     * @returns {string}
+     */
+    function hashSpeechText(text) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.hashSpeechText(ptr0, len0);
+            deferred2_0 = ret[0];
+            deferred2_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    exports.hashSpeechText = hashSpeechText;
+
+    /**
      * @param {number} pace
      * @param {number} min
      * @param {number} max
@@ -336,6 +356,28 @@ let wasm_bindgen = (function(exports) {
     exports.playbackResume = playbackResume;
 
     /**
+     * @param {any} words_js
+     * @param {number} start
+     * @param {number} end
+     * @param {any} speech_js
+     * @param {any} map_js
+     * @returns {string}
+     */
+    function rangeSpeechText(words_js, start, end, speech_js, map_js) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.rangeSpeechText(words_js, start, end, speech_js, map_js);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.rangeSpeechText = rangeSpeechText;
+
+    /**
      * @param {string} text
      * @param {number} start
      * @param {number} end
@@ -377,6 +419,48 @@ let wasm_bindgen = (function(exports) {
     exports.sentenceRanges = sentenceRanges;
 
     /**
+     * @param {string} provider
+     * @param {string} engine
+     * @param {string} voice
+     * @param {string} pace
+     * @param {string} source
+     * @returns {string}
+     */
+    function settingsFingerprint(provider, engine, voice, pace, source) {
+        let deferred6_0;
+        let deferred6_1;
+        try {
+            let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
+            try {
+                ptr0 = passStringToWasm0(provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(engine, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(voice, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = passStringToWasm0(pace, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len3 = WASM_VECTOR_LEN;
+                ptr4 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len4 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+                if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.settingsFingerprint(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+            deferred6_0 = ret[0];
+            deferred6_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        }
+    }
+    exports.settingsFingerprint = settingsFingerprint;
+
+    /**
      * @param {any} words_js
      * @returns {any}
      */
@@ -407,6 +491,27 @@ let wasm_bindgen = (function(exports) {
         return ret >>> 0;
     }
     exports.speechIndexForDisplay = speechIndexForDisplay;
+
+    /**
+     * @param {any} words_js
+     * @param {any} speech_js
+     * @param {number} limit
+     * @param {any} front_js
+     * @returns {string}
+     */
+    function speechTextKey(words_js, speech_js, limit, front_js) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.speechTextKey(words_js, speech_js, limit, front_js);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.speechTextKey = speechTextKey;
 
     /**
      * @param {string} html
@@ -487,6 +592,26 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.stripTrailingSpeechText = stripTrailingSpeechText;
+
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    function toLatex(text) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.toLatex(ptr0, len0);
+            deferred2_0 = ret[0];
+            deferred2_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    exports.toLatex = toLatex;
     function __wbg_get_imports() {
         const import0 = {
             __proto__: null,

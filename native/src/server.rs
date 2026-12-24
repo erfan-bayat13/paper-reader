@@ -32,6 +32,17 @@ pub async fn run_server() -> Result<(), String> {
         stdout: Mutex::new(tokio::io::stdout()),
     });
 
+    let warm_paths = paths.clone();
+    tokio::task::spawn_blocking(move || {
+        let models = crate::paths::resolve_models_dir(&warm_paths);
+        let app_root = [&warm_paths.app_root, &warm_paths.resources, &warm_paths.user_data]
+            .into_iter()
+            .find(|root| crate::kokoro::kokoro_runtime_ready(root, &models))
+            .cloned()
+            .unwrap_or_else(|| warm_paths.app_root.clone());
+        let _ = crate::kokoro::warm_kokoro(&app_root, &models);
+    });
+
     let stdin = BufReader::new(tokio::io::stdin());
     let mut lines = stdin.lines();
     while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {

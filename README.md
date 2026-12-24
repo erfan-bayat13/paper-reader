@@ -2,7 +2,7 @@
 
 Desktop reader for academic PDFs. The page stays large, the library stays out of the way, and read-aloud lives in the right sidebar.
 
-The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, read-aloud playback decisions, paper search matching, and citation field extraction also run in Rust. Kokoro and Phonon synthesis run in that core with the same models and the same audio. Pocket TTS still runs in the Python worker. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
+The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, read-aloud playback decisions, paper search matching, citation field extraction, saved-audio keys, and formula copy also run in Rust. Kokoro and Phonon synthesis run in that core with the same models and the same audio. The core loads Kokoro when it starts, so the first sentence does not wait for that load. Pocket TTS still runs in the Python worker. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
 
 ## Run
 

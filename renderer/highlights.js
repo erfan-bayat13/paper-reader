@@ -141,72 +141,9 @@
     return selected && selected.text ? selected.text : '';
   }
 
-  function formulaSlice(text) {
-    var source = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!source) return '';
-    var looksMath = /[=+\-−∑∫√^_]|\\[a-zA-Z]+/.test(source);
-    if (looksMath) {
-      var proseAt = source.search(/\s(?:where|with|that is|because|since)\b/i);
-      if (proseAt > 6 && /=/.test(source.slice(0, proseAt))) {
-        source = source.slice(0, proseAt).trim();
-      }
-    }
-    if (source.length <= 220 && looksMath) return source;
-    var match = source.match(/[A-Za-z][A-Za-z0-9]*\s*\([^)]{0,40}\)\s*=\s*[^.]{3,140}/);
-    if (match) return match[0].trim();
-    match = source.match(/[^=]{0,40}=\s*[^.]{3,120}/);
-    return match ? match[0].trim() : source;
-  }
-
   function toLatex(text) {
-    var source = formulaSlice(text);
-    if (!source) return '';
-    var map = {
-      '−': '-',
-      '–': '-',
-      '×': '\\times ',
-      '·': '\\cdot ',
-      '≤': '\\leq ',
-      '≥': '\\geq ',
-      '≠': '\\neq ',
-      '≈': '\\approx ',
-      '∞': '\\infty ',
-      '∑': '\\sum ',
-      '∏': '\\prod ',
-      '∫': '\\int ',
-      '∂': '\\partial ',
-      '∇': '\\nabla ',
-      '√': '\\sqrt ',
-      α: '\\alpha ',
-      β: '\\beta ',
-      γ: '\\gamma ',
-      δ: '\\delta ',
-      ε: '\\epsilon ',
-      θ: '\\theta ',
-      λ: '\\lambda ',
-      μ: '\\mu ',
-      π: '\\pi ',
-      σ: '\\sigma ',
-      φ: '\\phi ',
-      ω: '\\omega ',
-      Γ: '\\Gamma ',
-      Δ: '\\Delta ',
-      Θ: '\\Theta ',
-      Λ: '\\Lambda ',
-      Σ: '\\Sigma ',
-      Φ: '\\Phi ',
-      Ω: '\\Omega ',
-    };
-    var out = '';
-    for (var i = 0; i < source.length; i += 1) {
-      var ch = source[i];
-      out += map[ch] || ch;
-    }
-    out = out.replace(/\s+/g, ' ').trim();
-    if (/^\$\$[\s\S]+\$\$$/.test(out) || /^\$[^$]+\$/.test(out) || /\\begin\{/.test(out)) {
-      return out;
-    }
-    return '$' + out + '$';
+    if (typeof wasm_bindgen === 'undefined' || typeof wasm_bindgen.toLatex !== 'function') return '';
+    return wasm_bindgen.toLatex(String(text || ''));
   }
 
   function copyLatexFromSelection() {
