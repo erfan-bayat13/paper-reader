@@ -19,6 +19,11 @@ fn words(items: &[(&str, &str)]) -> Vec<SpeechWord> {
 }
 
 #[test]
+fn empty_word_list_has_no_front_matter() {
+    assert!(front_matter_range(&[]).is_none());
+}
+
+#[test]
 fn sample_front_matter_skips_authors() {
     let sample = words(&[
         ("Sparse", "1:10"),

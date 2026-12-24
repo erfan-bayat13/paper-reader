@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' file:; img-src 'self' data: blob:; font-src 'self' data: file:; worker-src 'self' blob: file:; connect-src 'self' blob: data: file:; media-src 'self' blob:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' file: 'wasm-unsafe-eval'; img-src 'self' data: blob:; font-src 'self' data: file:; worker-src 'self' blob: file:; connect-src 'self' blob: data: file:; media-src 'self' blob:"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Paper Reader</title>
@@ -107,8 +107,8 @@
     <script src="paper-search.js"></script>
     <script src="pdf-viewer.js"></script>
     <script src="notes-panel.js"></script>
-    <script src="../lib/speech-skip.js"></script>
-    <script src="../lib/speech-headings.js"></script>
+    <script src="speech-logic.js"></script>
+    <script src="speech-boot.js"></script>
     <script src="tts-highlight.js"></script>
     <script src="external-tts.js"></script>
     <script src="paper-chat.js"></script>

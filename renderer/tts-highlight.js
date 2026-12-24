@@ -96,6 +96,10 @@
     return global.SpeechHeadings || null;
   }
 
+  function speechPlan() {
+    return global.SpeechPlan || null;
+  }
+
   function bodyLimit() {
     var skip = speechSkip();
     if (skip && typeof skip.bodyWordCount === 'function') {
@@ -407,28 +411,16 @@
   }
 
   function indexForTime(time) {
-    var timings = state.timings;
-    if (!timings.length) return -1;
-    if (time < timings[0].start) return timings[0].index;
-    var chosen = timings[0];
-    for (var i = 0; i < timings.length; i++) {
-      if (time + 0.01 < timings[i].start) break;
-      chosen = timings[i];
-      if (time < timings[i].end) return timings[i].index;
-    }
-    return chosen.index;
+    var plan = speechPlan();
+    if (!plan) return -1;
+    return plan.indexForTime(state.timings, time);
   }
 
   // Seconds of audio until indexForTime can return a different word.
   function nextWordChange(time) {
-    var next = state.duration;
-    var timings = state.timings;
-    for (var i = 0; i < timings.length; i++) {
-      var start = timings[i].start - 0.01;
-      if (start > time && start < next) next = start;
-      if (timings[i].end > time && timings[i].end < next) next = timings[i].end;
-    }
-    return Math.max(0, next - time);
+    var plan = speechPlan();
+    if (!plan) return 0;
+    return plan.nextWordChange(state.timings, time, state.duration);
   }
 
   function cancelTick() {
@@ -680,87 +672,18 @@
     });
   }
 
-  function headingAt(index) {
-    var headings = speechHeadings();
-    if (!headings || typeof headings.headingRangeAt !== 'function') return null;
-    return headings.headingRangeAt(state.headingRanges, index);
-  }
-
-  function headingStartsAt(index) {
-    var headings = speechHeadings();
-    if (!headings || typeof headings.headingStartsInside !== 'function') return false;
-    return headings.headingStartsInside(state.headingRanges, index);
-  }
-
-  function spokenIndex(index, skipAuthors) {
-    var next = index || 0;
-    if (skipAuthors && state.frontMatter && next >= state.frontMatter.titleEnd && next < state.frontMatter.abstractIndex) {
-      return state.frontMatter.abstractIndex;
-    }
-    return next;
-  }
-
-  function endsSentence(index, limit) {
-    var skip = speechSkip();
-    var text = state.words[index] && state.words[index].text;
-    var next = index + 1 < limit && state.words[index + 1] ? state.words[index + 1].text : '';
-    if (skip && typeof skip.endsSpokenSentence === 'function') {
-      return skip.endsSpokenSentence(text, next);
-    }
-    return /[.!?]["')\]]?$/.test(text || '');
-  }
-
   function sentenceRanges(fromIndex, options) {
-    var ranges = [];
-    var limit = readableWordCount();
+    var plan = speechPlan();
+    if (!plan) return [];
     var skipAuthors = !options || options.skipAuthors !== false;
-    var index = spokenIndex(fromIndex || 0, skipAuthors);
-    if (index >= limit) return ranges;
-    while (index < limit) {
-      var heading = headingAt(index);
-      if (heading && heading.end > heading.start) {
-        var headingEnd = Math.min(limit, heading.end);
-        ranges.push({ start: heading.start, end: headingEnd, heading: true });
-        index = spokenIndex(headingEnd, skipAuthors);
-        continue;
-      }
-      var start = index;
-      while (index < limit) {
-        var atTitleEnd = skipAuthors && state.frontMatter && index + 1 === state.frontMatter.titleEnd;
-        var nextIsHeading = index + 1 < limit && headingStartsAt(index + 1);
-        if (endsSentence(index, limit) || index === limit - 1 || atTitleEnd || nextIsHeading) {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      ranges.push({ start: start, end: index, heading: false });
-      index = spokenIndex(index, skipAuthors);
-    }
-    return ranges;
-  }
-
-  function normalizeSpokenToken(value) {
-    return String(value || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '');
-  }
-
-  function tokensMatch(left, right) {
-    var a = normalizeSpokenToken(left);
-    var b = normalizeSpokenToken(right);
-    if (!a && !b) return true;
-    if (!a || !b) return false;
-    if (a === b) return true;
-    var hyphenated = /[-‐‑–]/.test(String(left || '')) || /[-‐‑–]/.test(String(right || ''));
-    return hyphenated && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
-  }
-
-  function keepsSpokenWord(displayText, spokenText) {
-    var display = normalizeSpokenToken(displayText);
-    var spoken = normalizeSpokenToken(spokenText);
-    if (!display || !spoken || display === spoken) return false;
-    return spoken.indexOf(display) === 0 && /[-‐‑–]$/.test(String(displayText || ''));
+    return plan.sentenceRanges(
+      state.words,
+      readableWordCount(),
+      fromIndex || 0,
+      skipAuthors,
+      state.frontMatter,
+      state.headingRanges
+    ) || [];
   }
 
   function displayWordsForRange(range) {
@@ -771,13 +694,9 @@
 
   function speechIndexForDisplay(displayIndex) {
     if (!state.speechWords || !state.speechWords.length) return displayIndex;
-    if (state.speechToDisplay && state.speechToDisplay.length) {
-      for (var i = 0; i < state.speechToDisplay.length; i++) {
-        if (state.speechToDisplay[i] >= displayIndex) return i;
-      }
-      return state.speechWords.length;
-    }
-    return displayIndex;
+    var plan = speechPlan();
+    if (!plan) return displayIndex;
+    return plan.speechIndexForDisplay(state.speechToDisplay || [], state.speechWords.length, displayIndex);
   }
 
   function rangeText(range) {
@@ -792,75 +711,20 @@
   function alignSpeechToDisplay() {
     state.speechToDisplay = null;
     if (!state.speechWords || !state.speechWords.length || !state.words.length) return;
-    var map = [];
-    var displayIndex = 0;
-    var spokenLimit = readableWordCount();
-    state.speechWords.forEach(function (spoken) {
-      var needle = normalizeSpokenToken(spoken);
-      if (!needle) {
-        map.push(Math.max(0, displayIndex - 1));
-        return;
-      }
-      var found = -1;
-      for (var i = displayIndex; i < spokenLimit; i++) {
-        if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
-          continue;
-        }
-        if (tokensMatch(state.words[i] && state.words[i].text, spoken)) {
-          found = i;
-          break;
-        }
-      }
-      if (found === -1) found = Math.min(spokenLimit - 1, displayIndex);
-      map.push(found);
-      if (!keepsSpokenWord(state.words[found] && state.words[found].text, spoken)) {
-        displayIndex = found + 1;
-      } else {
-        displayIndex = found;
-      }
-    });
-    state.speechToDisplay = map;
+    var plan = speechPlan();
+    if (!plan) return;
+    state.speechToDisplay = plan.alignSpeechToDisplay(
+      state.words,
+      state.speechWords,
+      readableWordCount(),
+      state.frontMatter
+    );
   }
 
   function alignTimingsToRange(range, sourceWords, bufferDuration, engineDuration) {
-    var display = displayWordsForRange(range);
-    var spoken = sourceWords || [];
-    var scale = engineDuration > 0 && bufferDuration > 0 ? bufferDuration / engineDuration : 1;
-    var timings = [];
-    var spokenIndex = 0;
-    display.forEach(function (word, offset) {
-      var needle = normalizeSpokenToken(word);
-      var found = -1;
-      if (!needle) {
-        found = Math.max(0, spokenIndex - 1);
-      } else {
-        for (var i = spokenIndex; i < spoken.length; i++) {
-          if (tokensMatch(word, spoken[i] && spoken[i].text)) {
-            found = i;
-            break;
-          }
-        }
-      }
-      var item = found >= 0 ? spoken[found] : spoken[Math.min(spokenIndex, Math.max(spoken.length - 1, 0))];
-      var start = item && item.start != null ? (Number(item.start) || 0) * scale : (offset / Math.max(display.length, 1)) * bufferDuration;
-      var end = item && item.end != null ? (Number(item.end) || 0) * scale : ((offset + 1) / Math.max(display.length, 1)) * bufferDuration;
-      timings.push({
-        text: word,
-        start: start,
-        end: Math.max(start, end),
-        index: range.start + offset,
-      });
-      if (found >= 0 && needle && !keepsSpokenWord(word, spoken[found] && spoken[found].text)) {
-        spokenIndex = found + 1;
-      } else if (found >= 0 && needle) {
-        spokenIndex = found;
-      }
-    });
-    if (timings.length) {
-      timings[0].start = Math.max(0, timings[0].start);
-      timings[timings.length - 1].end = Math.max(timings[timings.length - 1].end, bufferDuration);
-    }
-    return timings;
+    var plan = speechPlan();
+    if (!plan) return [];
+    return plan.alignTimingsToRange(state.words, range, sourceWords || [], bufferDuration, engineDuration) || [];
   }
 
   function loadSpeechSource() {
@@ -1015,33 +879,53 @@
   async function playFrom(chunkIndex, offsetSeconds) {
     var playId = state.playId;
     var token = state.synthesisToken;
-    var ranges = state.ranges;
     var speechSource = state.preparedSource || 'pdf';
+    var playback = global.SpeechPlayback;
+    if (!playback) return;
+    var ready = state.chunks.map(function (chunk) {
+      return Boolean(chunk);
+    });
+    var action = playback.begin(playId, token, state.ranges.length, chunkIndex || 0, offsetSeconds || 0, ready);
     var nextChunk = null;
-    for (var i = chunkIndex; i < ranges.length; i++) {
-      await waitWhilePaused(playId, token);
+    while (action && action.do !== 'finish' && action.do !== 'stop') {
       if (token !== state.synthesisToken || playId !== state.playId) return;
-      var chunk = state.chunks[i];
-      if (!chunk) {
+      if (action.do === 'waitPause') {
+        await waitWhilePaused(playId, token);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        playback.resume();
+        action = playback.event(playId, token, 'resumed');
+        continue;
+      }
+      if (action.do === 'synthesize') {
         state.waitingForAudio = true;
         if (!state.generating) setGeneratingUi(true);
-        chunk = nextChunk ? await nextChunk : await ensureChunk(i);
+        var chunk = nextChunk ? await nextChunk : await ensureChunk(action.index);
+        nextChunk = null;
         state.waitingForAudio = false;
         if (!state.generating) setGeneratingUi(false);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        if (!chunk) return;
+        playback.markReady(action.index);
+        action = playback.event(playId, token, 'ready');
+        continue;
       }
-      if (token !== state.synthesisToken || playId !== state.playId) return;
-      await waitWhilePaused(playId, token);
-      if (token !== state.synthesisToken || playId !== state.playId) return;
-      if (i + 1 < ranges.length && !state.chunks[i + 1]) {
-        nextChunk = ensureChunk(i + 1);
-      } else {
-        nextChunk = null;
+      if (action.do === 'play') {
+        await waitWhilePaused(playId, token);
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        var prefetch = playback.prefetchIndex();
+        if (prefetch >= 0 && !state.chunks[prefetch]) nextChunk = ensureChunk(prefetch);
+        else nextChunk = null;
+        state.chunkIndex = action.index;
+        playChunk(state.chunks[action.index], speechSource, action.offset || 0);
+        await waitForChunkEnd();
+        if (token !== state.synthesisToken || playId !== state.playId) return;
+        action = playback.event(playId, token, 'ended');
+        continue;
       }
-      state.chunkIndex = i;
-      playChunk(chunk, speechSource, i === chunkIndex ? offsetSeconds : 0);
-      await waitForChunkEnd();
-      if (token !== state.synthesisToken || playId !== state.playId) return;
+      return;
     }
+    if (!action || action.do !== 'finish') return;
+    if (token !== state.synthesisToken || playId !== state.playId) return;
     state.finishing = true;
     persistPosition(true);
     stopPlayback(true);
@@ -1364,6 +1248,7 @@
     state.offset = currentTime();
     state.paused = true;
     state.playing = true;
+    if (global.SpeechPlayback) global.SpeechPlayback.pause();
     stopSource();
     suspendAudio();
     cancelTick();
@@ -1375,6 +1260,7 @@
   function resumeReading() {
     if (!state.paused) return;
     state.paused = false;
+    if (global.SpeechPlayback) global.SpeechPlayback.resume();
     notifyResumeWaiters();
     if (state.waitingForAudio || state.chunkEnded || !state.buffer) {
       updateButtons();
@@ -1449,19 +1335,16 @@
   }
 
   function chunkIndexForWord(wordIndex) {
-    for (var i = 0; i < state.ranges.length; i++) {
-      var range = state.ranges[i];
-      if (range && wordIndex >= range.start && wordIndex < range.end) return i;
-    }
-    return -1;
+    var plan = speechPlan();
+    if (!plan) return -1;
+    return plan.chunkIndexForWord(state.ranges, wordIndex);
   }
 
   function offsetForWord(chunk, wordIndex) {
     if (!chunk || !chunk.timings) return 0;
-    for (var i = 0; i < chunk.timings.length; i++) {
-      if (chunk.timings[i].index === wordIndex) return Math.max(0, chunk.timings[i].start || 0);
-    }
-    return 0;
+    var plan = speechPlan();
+    if (!plan) return 0;
+    return plan.offsetForWord(chunk.timings, wordIndex);
   }
 
   function clearJumpSelection() {

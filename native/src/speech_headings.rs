@@ -1,6 +1,6 @@
 use crate::speech_skip::{normalize_token, SpeechWord};
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const HEADING_PAUSE_SECONDS: f64 = 0.4;
 pub const HEADING_PACE_SCALE: f64 = 0.85;
@@ -175,7 +175,7 @@ fn line_looks_like_heading(words: &[SpeechWord], body_size: f64) -> bool {
     larger && words.len() >= 2 && words.len() <= 12 && title_like_line(words) && !Regex::new(r"[.!?].+\S").unwrap().is_match(&text)
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeadingRange {
     pub start: usize,
     pub end: usize,
@@ -251,6 +251,51 @@ pub fn find_heading_ranges_in_words(words: &[SpeechWord], headings: &[serde_json
         }
     }
     ranges
+}
+
+pub fn map_speech_ranges_to_display(
+    speech_ranges: &[HeadingRange],
+    speech_to_display: &[usize],
+    display_count: usize,
+) -> Vec<HeadingRange> {
+    speech_ranges
+        .iter()
+        .filter_map(|range| {
+            let start = if speech_to_display.is_empty() {
+                range.start
+            } else {
+                speech_to_display[range.start.min(speech_to_display.len() - 1)]
+            };
+            let last_speech = range.end.saturating_sub(1).max(range.start);
+            let last_display = if speech_to_display.is_empty() {
+                last_speech
+            } else {
+                speech_to_display[last_speech.min(speech_to_display.len() - 1)]
+            };
+            let mut end = last_display.saturating_add(1).max(start + 1);
+            if display_count > 0 {
+                end = end.min(display_count);
+            }
+            if end <= start {
+                return None;
+            }
+            Some(HeadingRange {
+                start,
+                end,
+                text: range.text.clone(),
+                level: range.level,
+                source: range.source.clone(),
+            })
+        })
+        .collect()
+}
+
+pub fn heading_range_at(ranges: &[HeadingRange], index: usize) -> Option<HeadingRange> {
+    ranges.iter().find(|range| range.start == index).cloned()
+}
+
+pub fn heading_starts_inside(ranges: &[HeadingRange], index: usize) -> bool {
+    ranges.iter().any(|range| range.start == index)
 }
 
 pub fn heading_pace(pace: f64, min: f64, max: f64) -> f64 {

@@ -2,7 +2,7 @@
 
 Desktop reader for academic PDFs. The page stays large, the library stays out of the way, and read-aloud lives in the right sidebar.
 
-The application core is Rust. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS.
+The application core is Rust. Author skip, heading detection, sentence planning, highlight timing, and read-aloud playback decisions also run in Rust. Electron remains the desktop shell. The reader window still uses the existing HTML and CSS. PDF.js still draws the page.
 
 ## Run
 
@@ -12,7 +12,7 @@ npm run tts:setup
 npm start
 ```
 
-`npm start` builds the Rust core, then opens the window. Rust and Cargo are required for that build.
+`npm start` builds the Rust core and the speech planner, then opens the window. Rust, Cargo, the `wasm32-unknown-unknown` target, and `wasm-bindgen` 0.2.130 are required for that build.
 
 `npm run tts:setup` creates a local Python environment and downloads the full-precision Kokoro voice model. It works on Linux, Mac, and Windows. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing. Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Enter them in Settings, not in the reader. Gradium keys use the same Settings field and encryption as the other speech keys.
 

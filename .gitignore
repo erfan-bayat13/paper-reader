@@ -11,3 +11,5 @@ __pycache__/
 exports/
 dist/
 native/target/
+native/speech-wasm/target/
+renderer/*.d.ts

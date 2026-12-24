@@ -648,6 +648,9 @@ fn looks_like_body_start(words: &[SpeechWord], index: usize) -> bool {
 }
 
 fn front_matter_resume_index(words: &[SpeechWord], title_end: usize) -> usize {
+    if words.is_empty() {
+        return title_end;
+    }
     let limit = words.len().min(title_end + 80);
     let lines_useful = !line_key(&words[0]).is_empty() && distinct_line_count(words, limit) > 1;
     if !lines_useful {
@@ -695,7 +698,7 @@ fn front_matter_resume_index(words: &[SpeechWord], title_end: usize) -> usize {
     if saw_front { index } else { title_end }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrontMatterRange {
     #[serde(rename = "titleEnd")]
     pub title_end: usize,
@@ -704,6 +707,9 @@ pub struct FrontMatterRange {
 }
 
 pub fn front_matter_range(words: &[SpeechWord]) -> Option<FrontMatterRange> {
+    if words.is_empty() {
+        return None;
+    }
     if let Some(abstract_index) = find_abstract_index(words, 800) {
         if abstract_index > 0 {
             let mut title_end = title_end_index(words, abstract_index);
