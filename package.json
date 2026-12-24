@@ -7,6 +7,7 @@
   "main": "main.js",
   "scripts": {
     "start": "npm run core:build && electron .",
+    "start:rust": "cargo build --release --manifest-path native/Cargo.toml --features desktop --bin paper-reader && native/target/release/paper-reader",
     "core:build": "cargo build --release --manifest-path native/Cargo.toml && npm run speech:build",
     "speech:build": "cargo build --manifest-path native/speech-wasm/Cargo.toml --target wasm32-unknown-unknown --release && wasm-bindgen native/speech-wasm/target/wasm32-unknown-unknown/release/paper_reader_speech.wasm --target no-modules --out-dir renderer --out-name speech-logic && mv renderer/speech-logic_bg.wasm renderer/speech-logic.wasm",
     "tts:setup": "node scripts/setup-tts.js",

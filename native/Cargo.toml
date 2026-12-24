@@ -12,6 +12,24 @@ path = "src/lib.rs"
 name = "paper-reader-core"
 path = "src/main.rs"
 
+[[bin]]
+name = "paper-reader"
+path = "src/bin/paper-reader.rs"
+required-features = ["desktop"]
+
+[features]
+desktop = [
+  "dep:eframe",
+  "dep:hayro",
+  "dep:hayro-interpret",
+  "dep:hayro-syntax",
+  "dep:rodio",
+  "dep:rfd",
+  "dep:keyring",
+  "dep:aes-gcm",
+  "dep:rand",
+]
+
 [dependencies]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -29,6 +47,15 @@ ndarray = "0.17"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray"] }
 ptts = { version = "=0.10.1", default-features = false, features = ["hf", "hub"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+hayro = { version = "0.10.0", optional = true }
+hayro-interpret = { version = "0.10.0", optional = true }
+hayro-syntax = { version = "0.10.0", optional = true }
+rodio = { version = "0.23.0", optional = true, default-features = false, features = ["playback", "wav", "mp3"] }
+rfd = { version = "0.18.0", optional = true }
+keyring = { version = "4.2.0", optional = true, default-features = false, features = ["v1", "dbus-secret-service-keyring-store"] }
+aes-gcm = { version = "0.10", optional = true }
+rand = { version = "0.8", optional = true }
 
 [profile.release]
 lto = false

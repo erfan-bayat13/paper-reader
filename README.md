@@ -27,6 +27,14 @@ npm start
 
 The first `npm start` compiles the Rust core and the speech planner. That compile can take a few minutes. Later starts reuse the build unless those sources change.
 
+The Electron window is still the current desktop app. A separate Rust window is also available:
+
+```bash
+npm run start:rust
+```
+
+That command builds `paper-reader` and opens a native window. It draws the PDF with a Rust rasterizer and keeps the same sample paper, author skip, heading pauses, pause, saved audio, double-click jump, search, notes, highlights, citation details, zoom and page controls, Ask the paper, cloud speech providers, highlight comments, and explain. `npm start` still opens the Electron app. The Rust window stores Settings keys with the operating system keychain, and with a local key file when that keychain is unavailable.
+
 `npm run tts:setup` creates a local Python 3.12 environment and downloads the Kokoro voice model. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing.
 
 ### Keys
