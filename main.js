@@ -9,6 +9,7 @@ const { FILE_NAME, createAnnotationStore } = require('./annotation-store');
 const { collectAnnotations, writeExport } = require('./lib/export-annotations');
 const { extractArxivText, parseArxivId } = require('./lib/arxiv-text');
 const { stripTrailingSpeechText } = require('./lib/speech-skip');
+const speechCache = require('./lib/speech-cache');
 const voices = require('./tts/voices');
 const elevenlabs = require('./tts/elevenlabs');
 const gradium = require('./tts/gradium');
@@ -763,6 +764,28 @@ ipcMain.handle('library:read-pdf', async (_event, id) => {
 
 ipcMain.handle('library:import-arxiv', async (_event, rawId) => {
   return importArxivPaper(rawId);
+});
+
+ipcMain.handle('speech:status', (_event, payload) => {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  return speechCache.savedAudioStatus(app.getPath('userData'), body.paperId, body.settings);
+});
+
+ipcMain.handle('speech:load-audio', (_event, payload) => {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  return speechCache.loadAudio(app.getPath('userData'), body.paperId, body.settings);
+});
+
+ipcMain.handle('speech:save-chunk', (_event, payload) => {
+  return speechCache.saveChunk(app.getPath('userData'), payload);
+});
+
+ipcMain.handle('speech:load-position', (_event, paperId) => {
+  return speechCache.loadPosition(app.getPath('userData'), paperId);
+});
+
+ipcMain.handle('speech:save-position', (_event, payload) => {
+  return speechCache.savePosition(app.getPath('userData'), payload);
 });
 
 ipcMain.handle('library:read-tts-text', (_event, id) => {
