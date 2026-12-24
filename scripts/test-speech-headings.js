@@ -98,6 +98,20 @@ assert.strictEqual(htmlRanges[1].text, 'Abstract');
 assert.strictEqual(spoken[htmlRanges[2].start], '1');
 assert.strictEqual(spoken[htmlRanges[2].end], 'In');
 
+const vm = require('vm');
+const fs = require('fs');
+const path = require('path');
+const browser = { window: {} };
+browser.window = browser;
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lib', 'speech-skip.js'), 'utf8'), browser);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lib', 'speech-headings.js'), 'utf8'), browser);
+const browserSpoken = browser.SpeechSkip.stripSpeechText(
+  'BERT : Pre-training of Deep Bidirectional Transformers for Language Understanding\nJacob Devlin\nMing-Wei Chang\nKenton Lee\nKristina Toutanova\nAbstract\nWe introduce a new language representation model.'
+);
+assert.ok(browserSpoken.includes('Abstract'));
+assert.ok(!browserSpoken.includes('Jacob Devlin'));
+assert.ok(browser.SpeechHeadings.detectPdfHeadingRanges);
+
 assert.strictEqual(HEADING_PAUSE_SECONDS, 0.4);
 assert.strictEqual(HEADING_PACE_SCALE, 0.85);
 assert.strictEqual(headingPace(1, 0.5, 2), 0.85);

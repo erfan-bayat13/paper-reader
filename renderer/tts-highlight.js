@@ -1572,11 +1572,15 @@
   function bindWords() {
     var nodes = wordElements();
     state.nodes = nodes;
-    state.words = nodes.map(function (node) {
+    var measured = nodes.map(function (node) {
       var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+      if ((!rect || !rect.height) && node.parentElement && node.parentElement.getBoundingClientRect) {
+        rect = node.parentElement.getBoundingClientRect();
+      }
       var host = node.closest ? node.closest('[data-page-number]') : null;
       var base = host && host.getBoundingClientRect ? host.getBoundingClientRect().top : 0;
-      var top = rect && rect.height ? Math.round(rect.top - base) : Math.round(node.offsetTop || 0);
+      var height = rect && rect.height ? rect.height : 0;
+      var top = height ? rect.top - base : null;
       var hostSpan = node.parentElement;
       var hostStyle = hostSpan && hostSpan.getAttribute ? hostSpan.getAttribute('style') || '' : '';
       var pdfSize = hostStyle.match(/\*\s*([0-9.]+)px/);
@@ -1587,13 +1591,29 @@
           : null;
         fontSize = style ? parseFloat(style.fontSize) : 0;
       }
-      if (!fontSize && rect && rect.height) fontSize = rect.height;
+      if (!fontSize && height) fontSize = height;
       return {
         text: (node.textContent || '').trim(),
         page: node.dataset.page || '',
-        line: (node.dataset.page || '') + ':' + String(top),
+        top: top,
+        height: height,
         fontSize: fontSize || 0,
       };
+    });
+    var lineTops = {};
+    state.words = measured.map(function (word) {
+      var page = word.page || '';
+      var line = page + ':none';
+      if (word.top != null) {
+        var bucket = lineTops[page];
+        var tolerance = Math.max(3, (word.height || 12) * 0.45);
+        if (!bucket || Math.abs(word.top - bucket.top) > tolerance) {
+          bucket = { top: word.top, id: (bucket ? bucket.id + 1 : 0) };
+          lineTops[page] = bucket;
+        }
+        line = page + ':' + String(bucket.id);
+      }
+      return { text: word.text, page: page, line: line, fontSize: word.fontSize || 0 };
     });
     state.bodyWordLimit = bodyLimit();
     refreshFrontMatter();
