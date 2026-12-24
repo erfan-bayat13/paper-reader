@@ -51,7 +51,7 @@ const sample = wordsFromLines([
   },
   { texts: ['1.1', 'Problem'], fontSize: 13, page: 2 },
   {
-    texts: ['Without', 'an', 'outline', 'panel,', 'finding', 'Methods', 'in', 'a', 'PDF', 'means', 'paging.'],
+    texts: ['Finding', 'Methods', 'in', 'a', 'short', 'PDF', 'still', 'takes', 'scrolling.'],
     fontSize: 11,
     page: 2,
   },

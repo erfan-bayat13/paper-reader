@@ -214,7 +214,7 @@ impl KokoroEngine {
 
 impl Espeak {
     fn load(app_root: &Path) -> Result<Self, String> {
-        let lib_path = find_site_file(app_root, "espeakng_loader/libespeak-ng.so")
+        let lib_path = find_espeak_library(app_root)
             .ok_or_else(|| "espeak-ng library for Kokoro is missing".to_string())?;
         let data_path = find_site_file(app_root, "espeakng_loader/espeak-ng-data")
             .ok_or_else(|| "espeak-ng data for Kokoro is missing".to_string())?;
@@ -292,6 +292,22 @@ fn find_site_file(app_root: &Path, relative: &str) -> Option<PathBuf> {
     None
 }
 
+fn find_espeak_library(app_root: &Path) -> Option<PathBuf> {
+    const NAMES: [&str; 4] = [
+        "espeakng_loader/libespeak-ng.dylib",
+        "espeakng_loader/libespeak-ng.so",
+        "espeakng_loader/espeak-ng.dll",
+        "espeakng_loader/libespeak-ng.dll",
+    ];
+    NAMES.iter().find_map(|name| find_site_file(app_root, name))
+}
+
+fn is_onnxruntime_library(name: &str) -> bool {
+    name.starts_with("libonnxruntime.so")
+        || (name.starts_with("libonnxruntime") && name.ends_with(".dylib"))
+        || name.eq_ignore_ascii_case("onnxruntime.dll")
+}
+
 fn find_onnxruntime(app_root: &Path) -> Result<PathBuf, String> {
     if let Ok(path) = std::env::var("ORT_DYLIB_PATH") {
         let path = PathBuf::from(path);
@@ -307,7 +323,7 @@ fn find_onnxruntime(app_root: &Path) -> Result<PathBuf, String> {
                 .filter(|path| {
                     path.file_name()
                         .and_then(|name| name.to_str())
-                        .map(|name| name.starts_with("libonnxruntime.so"))
+                        .map(is_onnxruntime_library)
                         .unwrap_or(false)
                 })
                 .collect();
@@ -323,7 +339,7 @@ fn find_onnxruntime(app_root: &Path) -> Result<PathBuf, String> {
 pub fn kokoro_runtime_ready(app_root: &Path, models_dir: &Path) -> bool {
     kokoro_ready(models_dir)
         && find_onnxruntime(app_root).is_ok()
-        && find_site_file(app_root, "espeakng_loader/libespeak-ng.so").is_some()
+        && find_espeak_library(app_root).is_some()
 }
 
 fn load_voices(path: &Path) -> Result<HashMap<String, Vec<f32>>, String> {

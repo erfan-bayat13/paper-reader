@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const builder = require('electron-builder');
 
 const ROOT = path.join(__dirname, '..');
@@ -15,7 +16,29 @@ function platformFor(name) {
   return builder.Platform.LINUX;
 }
 
+function run(command, args) {
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: process.env,
+    shell: process.platform === 'win32',
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(command + ' ' + args.join(' ') + ' failed');
+  }
+}
+
+function buildNative() {
+  run('cargo', ['build', '--release', '--manifest-path', 'native/Cargo.toml']);
+  run('npm', ['run', 'speech:build']);
+}
+
 async function main() {
+  buildNative();
+
   const extraResources = [
     {
       from: 'tts',
