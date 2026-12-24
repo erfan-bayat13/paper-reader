@@ -354,6 +354,9 @@ fn chunk_from_result(words: &[SpeechWord], range: &SentenceRange, result: &Value
     let mut duration = result.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
     if let Ok(decoded) = &pcm {
         duration = duration_seconds(decoded);
+    } else if duration <= 0.0 {
+        // Cloud speech often returns mp3. 128 kbps is the usual payload size.
+        duration = (wav.len() as f64 * 8.0) / 128_000.0;
     }
     let mut source_words = timed_words(result.get("words").unwrap_or(&Value::Null));
     if source_words.is_empty() || timings_need_estimate(&source_words.iter().map(|word| word.end).collect::<Vec<_>>()) {
