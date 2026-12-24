@@ -253,7 +253,7 @@ async fn prepare(
             range.heading,
         );
         let payload = serde_json::to_value(&request).unwrap_or(json!({}));
-        let result = synthesize(&payload, secrets, worker, paths).await;
+        let result = synthesize(&payload, secrets, worker, paths, |_| async {}).await;
         if result.get("ok").and_then(|v| v.as_bool()) == Some(false) {
             return Err(result
                 .get("error")

@@ -100,7 +100,7 @@ pub fn open_pdf(bytes: Vec<u8>, scale: f32) -> Result<OpenPdf, String> {
     let render_settings = RenderSettings::default();
     let mut pages = Vec::new();
     let mut words = Vec::new();
-    let scale = if scale.is_finite() && scale > 0.2 { scale } else { 1.4 };
+    let scale = if scale.is_finite() && scale > 0.2 { scale } else { 2.0 };
 
     for (index, page) in pdf.pages().iter().enumerate() {
         let pixmap = render(

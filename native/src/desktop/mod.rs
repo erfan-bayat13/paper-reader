@@ -4,6 +4,7 @@ mod keys;
 mod paths;
 mod pdf;
 mod speech;
+mod tools;
 mod wav;
 
 pub fn run() -> Result<(), String> {

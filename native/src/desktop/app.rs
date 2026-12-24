@@ -2,7 +2,14 @@ use crate::chat::ask_paper;
 use crate::desktop::audio::AudioOut;
 use crate::desktop::keys::KeyBox;
 use crate::desktop::paths::{runtime_paths, sample_pdf};
+use crate::annotations::AnnotationStore;
 use crate::desktop::pdf::{open_pdf, word_at, OpenPdf};
+use crate::desktop::tools::{
+    extract_citation_details, find_matches, highlight_color, highlight_value, joined_word_text, normalize_query,
+    note_value, page_texts, paper_highlights, paper_notes, selection_range, word_offsets, words_overlapping,
+    CitationDetails, SearchMatch,
+};
+use crate::export::write_export;
 use crate::desktop::speech::{
     persist_position, restored_target, skip_by, SpeechCommand, SpeechEvent, SpeechSettings, SpeechWorker,
     PreparedChunk,
@@ -69,6 +76,20 @@ struct ReaderApp {
     speech_status: Value,
     setup_rx: Option<Receiver<String>>,
     scale: f32,
+    annotations: AnnotationStore,
+    annotation_state: Value,
+    show_notes: bool,
+    show_details: bool,
+    note_draft: String,
+    export_status: String,
+    search_query: String,
+    search_matches: Vec<SearchMatch>,
+    search_index: usize,
+    search_words: Vec<usize>,
+    selection: Option<(usize, usize)>,
+    highlight_color_name: String,
+    citation: Option<CitationDetails>,
+    scroll_to_word: Option<usize>,
 }
 
 impl ReaderApp {
@@ -76,6 +97,7 @@ impl ReaderApp {
         cc.egui_ctx.set_visuals(egui::Visuals::light());
         let keys = KeyBox::open(&paths.user_data).unwrap_or_else(|_| KeyBox::open(&paths.user_data).expect("key box"));
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let annotation_path = paths.user_data.join("annotations.json");
         let mut app = Self {
             library: Library::new(&paths.user_data),
             secrets: SecretStore::new(paths.user_data.join("provider-secrets.json")),
@@ -108,8 +130,23 @@ impl ReaderApp {
             chat_answer: String::new(),
             speech_status: json!({}),
             setup_rx: None,
-            scale: 1.45,
+            scale: 2.0,
+            annotations: AnnotationStore::new(annotation_path),
+            annotation_state: json!({ "notes": [], "highlights": [] }),
+            show_notes: false,
+            show_details: false,
+            note_draft: String::new(),
+            export_status: String::new(),
+            search_query: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            search_words: Vec::new(),
+            selection: None,
+            highlight_color_name: "yellow".into(),
+            citation: None,
+            scroll_to_word: None,
         };
+        app.annotation_state = app.annotations.load();
         app.refresh_library();
         app.refresh_speech_status();
         app.refresh_settings_status();
@@ -136,9 +173,72 @@ impl ReaderApp {
                 }
                 self.status.clear();
                 self.active_word = -1;
+                self.selection = None;
+                self.search_matches.clear();
+                self.search_words.clear();
+                self.search_index = 0;
+                self.refresh_citation();
             }
             Err(error) => self.status = error,
         }
+    }
+
+    fn refresh_citation(&mut self) {
+        let Some(paper) = self.paper.as_ref() else {
+            self.citation = None;
+            return;
+        };
+        let pages = page_texts(&paper.words, paper.pages.len());
+        self.citation = Some(extract_citation_details(&pages));
+    }
+
+    fn save_annotations(&mut self) {
+        self.annotation_state = self.annotations.save(&self.annotation_state);
+    }
+
+    fn run_search(&mut self) {
+        let Some(paper) = self.paper.as_ref() else { return };
+        let text = joined_word_text(&paper.words);
+        let query = normalize_query(&self.search_query);
+        self.search_matches = if query.is_empty() {
+            Vec::new()
+        } else {
+            find_matches(&text, &query)
+        };
+        let offsets = word_offsets(&paper.words);
+        self.search_words.clear();
+        if let Some(found) = self.search_matches.get(self.search_index.min(self.search_matches.len().saturating_sub(1))) {
+            self.search_words = words_overlapping(&offsets, found.start, found.end);
+            self.scroll_to_word = self.search_words.first().copied();
+        }
+        if self.search_index >= self.search_matches.len() {
+            self.search_index = 0;
+        }
+    }
+
+    fn step_search(&mut self, delta: isize) {
+        if self.search_matches.is_empty() {
+            return;
+        }
+        let len = self.search_matches.len() as isize;
+        let next = (self.search_index as isize + delta).rem_euclid(len) as usize;
+        self.search_index = next;
+        self.run_search();
+    }
+
+    fn save_selection_highlight(&mut self) {
+        let Some((start, end)) = self.selection else { return };
+        let Some(paper) = self.paper.as_ref() else { return };
+        let Some((text, from, to)) = selection_range(&paper.words, start, end) else { return };
+        let highlight = highlight_value(&self.paper_id, &text, from, to, &self.highlight_color_name);
+        if let Some(items) = self.annotation_state.get_mut("highlights").and_then(|value| value.as_array_mut()) {
+            items.push(highlight);
+        } else {
+            self.annotation_state["highlights"] = json!([highlight]);
+        }
+        self.save_annotations();
+        self.selection = None;
+        self.status = "Highlight saved.".into();
     }
 
     fn refresh_library(&mut self) {
@@ -332,7 +432,11 @@ impl ReaderApp {
     fn poll_speech(&mut self) {
         while let Ok(event) = self.speech.rx.try_recv() {
             match event {
-                SpeechEvent::Status(text) => self.status = text,
+                SpeechEvent::Status(text) => {
+                    if !self.paused {
+                        self.status = text;
+                    }
+                }
                 SpeechEvent::Generating(flag) => self.generating = flag,
                 SpeechEvent::Ranges { ranges, source, text_key: _ } => {
                     self.ranges_len = ranges.len();
@@ -445,7 +549,7 @@ impl ReaderApp {
             .enumerate()
             .map(|(index, page)| {
                 let image = ColorImage::from_rgba_unmultiplied([page.width as usize, page.height as usize], &page.rgba);
-                ctx.load_texture(format!("pdf-page-{index}"), image, TextureOptions::LINEAR)
+                ctx.load_texture(format!("pdf-page-{index}"), image, TextureOptions::NEAREST)
             })
             .collect();
     }
@@ -471,7 +575,20 @@ impl eframe::App for ReaderApp {
                 if ui.button("Settings").clicked() {
                     self.show_settings = !self.show_settings;
                     self.show_library = false;
+                    self.show_notes = false;
+                    self.show_details = false;
                     self.refresh_settings_status();
+                }
+                if ui.button("Notes").clicked() {
+                    self.show_notes = !self.show_notes;
+                    self.show_details = false;
+                    self.show_settings = false;
+                }
+                if ui.button("Details").clicked() {
+                    self.show_details = !self.show_details;
+                    self.show_notes = false;
+                    self.show_settings = false;
+                    self.refresh_citation();
                 }
                 ui.heading("Paper Reader");
                 ui.label(&self.paper_title);
@@ -521,13 +638,14 @@ impl eframe::App for ReaderApp {
                 if ui.button("Generate audio").clicked() {
                     self.generate_audio();
                 }
-                if self.generating {
+                if self.paused {
+                    ui.label("Paused");
+                } else if self.generating {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("Generating audio");
                     });
-                }
-                if !self.status.is_empty() {
+                } else if !self.status.is_empty() {
                     ui.label(&self.status);
                 }
                 ui.separator();
@@ -594,31 +712,115 @@ impl eframe::App for ReaderApp {
                 self.draw_settings(ui);
                 return;
             }
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            if self.show_notes {
+                self.draw_notes(ui);
+            }
+            if self.show_details {
+                self.draw_details(ui);
+            }
+            ui.horizontal(|ui| {
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search_query)
+                        .desired_width(220.0)
+                        .hint_text("Search the paper"),
+                );
+                if search.changed() || ui.button("Search").clicked() {
+                    self.search_index = 0;
+                    self.run_search();
+                }
+                if ui.button("Previous").clicked() {
+                    self.step_search(-1);
+                }
+                if ui.button("Next").clicked() {
+                    self.step_search(1);
+                }
+                if self.search_matches.is_empty() {
+                    ui.label(if self.search_query.trim().is_empty() { "" } else { "No matches" });
+                } else {
+                    ui.label(format!("{} / {}", self.search_index + 1, self.search_matches.len()));
+                }
+                for (name, label) in [("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("pink", "Pink")] {
+                    ui.selectable_value(&mut self.highlight_color_name, name.to_string(), label);
+                }
+                if ui.button("Highlight").clicked() {
+                    self.save_selection_highlight();
+                }
+            });
+            ui.label("Drag across words to select them, then Highlight. Double-click a word to jump read-aloud.");
+            egui::ScrollArea::both().show(ui, |ui| {
                 let Some(paper) = self.paper.as_ref() else {
                     ui.label("Open a paper to read.");
                     return;
                 };
                 let words = paper.words.clone();
+                let offsets = word_offsets(&words);
+                let saved = paper_highlights(&self.annotation_state, &self.paper_id)
+                    .into_iter()
+                    .filter_map(|item| {
+                        let start = item.get("start").and_then(|value| value.as_u64())? as usize;
+                        let end = item.get("end").and_then(|value| value.as_u64())? as usize;
+                        let color = item.get("color").and_then(|value| value.as_str()).unwrap_or("yellow").to_string();
+                        Some((words_overlapping(&offsets, start, end), color))
+                    })
+                    .collect::<Vec<_>>();
                 let mut jump = None;
+                let mut drag_word = None;
                 for page_index in 0..self.textures.len() {
-                    let size = self.textures[page_index].resolution_vec2();
+                    let native = self.textures[page_index].resolution_vec2();
+                    let fit = (ui.available_width() / native.x).min(1.0);
+                    let size = native * fit;
                     let response = ui.add(
                         egui::Image::from_texture(&self.textures[page_index])
-                            .sense(Sense::click())
+                            .sense(Sense::click_and_drag())
                             .fit_to_exact_size(size),
                     );
                     let rect = response.rect;
+                    let point = |pointer: egui::Pos2| {
+                        ((pointer.x - rect.left()) / fit, (pointer.y - rect.top()) / fit)
+                    };
                     if let Some(pointer) = response.interact_pointer_pos() {
+                        let (x, y) = point(pointer);
                         if response.double_clicked() {
-                            let x = pointer.x - rect.left();
-                            let y = pointer.y - rect.top();
                             if let Some(index) = word_at(&words, page_index, x, y) {
                                 jump = Some(index);
+                            }
+                        } else if response.dragged() || response.drag_started() {
+                            if let Some(index) = word_at(&words, page_index, x, y) {
+                                drag_word = Some(index);
                             }
                         }
                     }
                     let painter = ui.painter_at(rect);
+                    let paint_word = |index: usize, color: Color32| {
+                        let word = &words[index];
+                        if word.page != page_index {
+                            return;
+                        }
+                        painter.rect_filled(
+                            egui::Rect::from_min_size(
+                                rect.left_top() + Vec2::new(word.x * fit, word.y * fit),
+                                Vec2::new(word.w * fit, word.h * fit),
+                            ),
+                            2.0,
+                            color,
+                        );
+                    };
+                    for (indices, color_name) in &saved {
+                        let [r, g, b] = highlight_color(color_name);
+                        for index in indices {
+                            paint_word(*index, Color32::from_rgba_unmultiplied(r, g, b, 110));
+                        }
+                    }
+                    for index in &self.search_words {
+                        paint_word(*index, Color32::from_rgba_unmultiplied(120, 190, 255, 120));
+                    }
+                    if let Some((start, end)) = self.selection {
+                        let from = start.min(end);
+                        let to = start.max(end);
+                        for index in from..=to {
+                            paint_word(index, Color32::from_rgba_unmultiplied(180, 180, 255, 90));
+                        }
+                    }
                     for (index, word) in words.iter().enumerate() {
                         if word.page != page_index {
                             continue;
@@ -632,20 +834,32 @@ impl eframe::App for ReaderApp {
                         } else {
                             Color32::from_rgba_unmultiplied(255, 230, 140, 70)
                         };
-                        painter.rect_filled(
-                            egui::Rect::from_min_size(
-                                rect.left_top() + Vec2::new(word.x, word.y),
-                                Vec2::new(word.w, word.h),
-                            ),
-                            2.0,
-                            color,
-                        );
+                        paint_word(index, color);
+                    }
+                    if let Some(target) = self.scroll_to_word {
+                        if words.get(target).map(|word| word.page) == Some(page_index) {
+                            let word = &words[target];
+                            ui.scroll_to_rect(
+                                egui::Rect::from_min_size(
+                                    rect.left_top() + Vec2::new(word.x * fit, word.y * fit),
+                                    Vec2::new(word.w * fit, word.h * fit),
+                                ),
+                                Some(egui::Align::Center),
+                            );
+                        }
                     }
                     ui.add_space(16.0);
+                }
+                if let Some(index) = drag_word {
+                    self.selection = Some(match self.selection {
+                        Some((start, _)) if ui.input(|input| input.pointer.primary_down()) => (start, index),
+                        _ => (index, index),
+                    });
                 }
                 if let Some(index) = jump {
                     self.jump_to(index);
                 }
+                self.scroll_to_word = None;
             });
         });
     }
@@ -744,6 +958,108 @@ impl ReaderApp {
             Ok(answer) => self.chat_answer = answer,
             Err(error) => self.chat_answer = error,
         }
+    }
+
+    fn draw_notes(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Notes");
+        ui.label("Notes and highlights stay on this computer.");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.note_draft)
+                .desired_rows(2)
+                .hint_text("Write a note"),
+        );
+        ui.horizontal(|ui| {
+            if ui.button("Save note").clicked() {
+                let body = self.note_draft.trim().to_string();
+                if !body.is_empty() {
+                    let note = note_value(&self.paper_id, &body);
+                    if let Some(items) = self.annotation_state.get_mut("notes").and_then(|value| value.as_array_mut()) {
+                        items.push(note);
+                    } else {
+                        self.annotation_state["notes"] = json!([note]);
+                    }
+                    self.save_annotations();
+                    self.note_draft.clear();
+                }
+            }
+            if ui.button("Export").clicked() {
+                match write_export(&self.annotation_state, &self.paths.user_data.join("exports")) {
+                    Ok(result) => {
+                        let notes = result.get("notes").and_then(|value| value.as_u64()).unwrap_or(0);
+                        let highlights = result.get("highlights").and_then(|value| value.as_u64()).unwrap_or(0);
+                        self.export_status = format!("Exported {notes} notes and {highlights} highlights.");
+                    }
+                    Err(error) => self.export_status = error,
+                }
+            }
+        });
+        if !self.export_status.is_empty() {
+            ui.label(&self.export_status);
+        }
+        let notes = paper_notes(&self.annotation_state, &self.paper_id)
+            .into_iter()
+            .map(|note| note.get("body").and_then(|value| value.as_str()).unwrap_or("").to_string())
+            .collect::<Vec<_>>();
+        if notes.is_empty() {
+            ui.label("No notes yet");
+        }
+        for body in notes {
+            ui.label(body);
+        }
+        let highlights = paper_highlights(&self.annotation_state, &self.paper_id)
+            .into_iter()
+            .map(|item| item.get("text").and_then(|value| value.as_str()).unwrap_or("").to_string())
+            .collect::<Vec<_>>();
+        if !highlights.is_empty() {
+            ui.separator();
+            ui.label("Highlights");
+            for text in highlights {
+                ui.label(text);
+            }
+        }
+        ui.separator();
+    }
+
+    fn draw_details(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Citation");
+        let Some(details) = self.citation.as_ref() else {
+            ui.label("Citation details unavailable");
+            ui.separator();
+            return;
+        };
+        if !details.title.is_empty() {
+            ui.label(&details.title);
+        }
+        if !details.authors.is_empty() {
+            let authors = details
+                .authors
+                .iter()
+                .map(|author| author.name.as_str())
+                .collect::<Vec<_>>()
+                .join("; ");
+            ui.label(format!("Authors: {authors}"));
+        }
+        if !details.year.is_empty() {
+            ui.label(format!("Year: {}", details.year));
+        }
+        if !details.venue.is_empty() {
+            ui.label(format!("Venue: {}", details.venue));
+        }
+        if let Some(arxiv) = details.arxiv.as_ref() {
+            ui.label(format!("arXiv: {}", arxiv.id));
+        }
+        if !details.formatted.is_empty() {
+            ui.label(&details.formatted);
+        }
+        if details.references.is_empty() {
+            ui.label("No references found");
+        } else {
+            ui.label("References");
+            for reference in &details.references {
+                ui.label(format!("{}. {}", reference.number, reference.text));
+            }
+        }
+        ui.separator();
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui) {
