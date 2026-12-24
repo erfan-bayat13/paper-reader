@@ -196,6 +196,54 @@ assert.ok(endsSpokenSentence('PDFs.', 'Readers'));
 assert.ok(stripSpeechText('Title\nA. Author\nAbstract\nHello.\nReferences\n[1] X').includes('Abstract'));
 assert.ok(!stripSpeechText('Title\nA. Author\nAbstract\nHello.\nReferences\n[1] X').includes('A. Author'));
 
+const bertSameLine = [
+  'BERT:', 'Pre-training', 'of', 'Deep', 'Bidirectional', 'Transformers', 'for',
+  'Language', 'Understanding',
+  'Jacob', 'Devlin', 'Ming-Wei', 'Chang', 'Kenton', 'Lee', 'Kristina', 'Toutanova',
+  'Abstract', 'We', 'introduce',
+].map((text, index) => ({
+  text,
+  page: '1',
+  line: index < 17 ? '1:10' : index < 18 ? '1:40' : '1:50',
+}));
+const bertSameRange = frontMatterRange(bertSameLine);
+assert.ok(bertSameRange);
+assert.strictEqual(bertSameLine[bertSameRange.titleEnd].text, 'Jacob');
+assert.ok(skipFrontMatterWords(bertSameLine).some((word) => word.text === 'Understanding'));
+assert.ok(!skipFrontMatterWords(bertSameLine).some((word) => word.text === 'Jacob'));
+
+const venueLine = ['Sparse', 'Retrieval', 'Proceedings', 'of', 'ACL', '2024', 'Abstract', 'We', 'study'].map((text, index) => ({
+  text,
+  page: '1',
+  line: index < 2 ? '1:1' : index < 6 ? '1:2' : index < 7 ? '1:3' : '1:4',
+}));
+assert.ok(!skipFrontMatterWords(venueLine).some((word) => word.text === 'Proceedings'));
+assert.ok(skipFrontMatterWords(venueLine).some((word) => word.text === 'Abstract'));
+
+const noAbstract = [
+  'Paper', 'Title', 'for', 'Science',
+  'Jacob', 'Devlin', 'Ming-Wei', 'Chang',
+  'Google', 'AI', 'Language',
+  'We', 'introduce', 'a', 'model', 'that', 'works.',
+].map((text, index) => ({
+  text,
+  page: '1',
+  line: index < 4 ? '1:1' : index < 8 ? '1:2' : index < 11 ? '1:3' : '1:4',
+}));
+const noAbstractSpoken = skipFrontMatterWords(noAbstract).map((word) => word.text).join(' ');
+assert.ok(noAbstractSpoken.startsWith('Paper Title for Science'));
+assert.ok(noAbstractSpoken.includes('We introduce'));
+assert.ok(!noAbstractSpoken.includes('Jacob'));
+assert.ok(!noAbstractSpoken.includes('Google'));
+
+const flatBert = stripSpeechText(
+  'BERT : Pre-training of Deep Bidirectional Transformers for Language Understanding Jacob Devlin Ming-Wei Chang Kenton Lee Kristina Toutanova Affiliation: Google AI Language Email: {jacobdevlin}@google.com Abstract We introduce a new language representation model.'
+);
+assert.ok(flatBert.includes('Language Understanding'));
+assert.ok(flatBert.includes('Abstract We introduce'));
+assert.ok(!flatBert.includes('Jacob Devlin'));
+assert.ok(!flatBert.includes('google.com'));
+
 if (fs.existsSync(liveBert)) {
   const bertHtml = fs.readFileSync(liveBert, 'utf8');
   const spoken = stripSpeechText(extractArxivText(stripFrontMatterHtml(stripTrailingHtml(bertHtml))));
