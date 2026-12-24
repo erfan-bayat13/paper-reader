@@ -23,8 +23,20 @@ from tts.align import align_words, group_phoneme_words, split_words  # noqa: E40
 DEFAULT_ENGINE = "kokoro"
 DEFAULT_VOICE = "af_heart"
 MODEL_DIR = Path(os.environ.get("PAPER_READER_TTS_MODELS", ROOT / "models"))
-KOKORO_MODEL = MODEL_DIR / "kokoro-v1.0.int8.onnx"
+KOKORO_MODEL_NAMES = (
+    "kokoro-v1.0.onnx",
+    "kokoro-v1.0.fp16.onnx",
+    "kokoro-v1.0.int8.onnx",
+)
 KOKORO_VOICES = MODEL_DIR / "voices-v1.0.bin"
+
+
+def _kokoro_model_path() -> Path:
+    for name in KOKORO_MODEL_NAMES:
+        candidate = MODEL_DIR / name
+        if candidate.is_file():
+            return candidate
+    return MODEL_DIR / KOKORO_MODEL_NAMES[0]
 
 _kokoro = None
 _phonon = None
@@ -37,9 +49,24 @@ def _reply(payload: dict) -> None:
     sys.stdout.flush()
 
 
+def _mono_float(samples) -> np.ndarray:
+    array = np.asarray(samples, dtype=np.float32)
+    array = np.squeeze(array)
+    if array.ndim != 1:
+        array = np.reshape(array, (-1,))
+    if array.size and np.issubdtype(np.asarray(samples).dtype, np.integer):
+        peak = float(np.iinfo(np.asarray(samples).dtype).max) or 1.0
+        array = array / peak
+    return array
+
+
 def _wav_base64(samples: np.ndarray, sample_rate: int) -> str:
-    clipped = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
-    pcm = (clipped * 32767.0).astype(np.int16)
+    audio = _mono_float(samples)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    # Keep the engine's own level. Only scale down if a buffer would clip.
+    if peak > 1.0:
+        audio = audio / peak
+    pcm = np.clip(audio * 32767.0, -32767.0, 32767.0).astype(np.int16)
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as handle:
         handle.setnchannels(1)
@@ -53,14 +80,15 @@ def _load_kokoro():
     global _kokoro
     if _kokoro is not None:
         return _kokoro
-    if not KOKORO_MODEL.is_file() or not KOKORO_VOICES.is_file():
+    model_path = _kokoro_model_path()
+    if not model_path.is_file() or not KOKORO_VOICES.is_file():
         raise FileNotFoundError(
             "Kokoro model files are missing. Expected "
-            f"{KOKORO_MODEL.name} and {KOKORO_VOICES.name} in {MODEL_DIR}"
+            f"{model_path.name} and {KOKORO_VOICES.name} in {MODEL_DIR}"
         )
     from kokoro_onnx import Kokoro
 
-    _kokoro = Kokoro(str(KOKORO_MODEL), str(KOKORO_VOICES))
+    _kokoro = Kokoro(str(model_path), str(KOKORO_VOICES))
     if not _kokoro.has_timings:
         raise RuntimeError("This Kokoro export does not report phoneme durations")
     return _kokoro
@@ -91,7 +119,7 @@ def _pocket_ready() -> bool:
 
 
 def list_engines() -> list[dict]:
-    kokoro_ready = KOKORO_MODEL.is_file() and KOKORO_VOICES.is_file()
+    kokoro_ready = _kokoro_model_path().is_file() and KOKORO_VOICES.is_file()
     phonon_ready = _phonon_ready()
     pocket_ready = _pocket_ready()
     engines = [
@@ -160,8 +188,15 @@ def _synthesize_kokoro(text: str, voice: str, speed: float) -> dict:
     voice = voice or DEFAULT_VOICE
     speed = _clamp_kokoro_speed(speed)
     samples, sample_rate, timings = kokoro.create_timed(
-        text, voice=voice, speed=speed, lang="en-us"
+        text,
+        voice=voice,
+        speed=speed,
+        lang="en-us",
+        trim=True,
+        sentence_pause=0.25,
+        clause_pause=0.1,
     )
+    samples = _mono_float(samples)
     duration = float(len(samples) / sample_rate) if sample_rate else 0.0
     spoken = group_phoneme_words(timings)
     words = align_words(
@@ -200,7 +235,14 @@ def _load_phonon():
 
 def _synthesize_phonon(text: str, voice: str, speed: float) -> dict:
     tts = _load_phonon()
-    samples = np.asarray(tts.synth(text), dtype=np.float32)
+    synth_kwargs = {}
+    if voice and voice != "default":
+        synth_kwargs["voice"] = voice
+    try:
+        samples = tts.synth(text, **synth_kwargs)
+    except TypeError:
+        samples = tts.synth(text)
+    samples = _mono_float(samples)
     sample_rate = int(getattr(tts, "sample_rate", 24000) or 24000)
     duration = float(len(samples) / sample_rate) if sample_rate else 0.0
     words = align_words(split_words(text), [], duration)
@@ -247,7 +289,7 @@ def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
     if timestamped is not None:
         result = model.generate_audio_with_timestamps(state, text)
         audio = result.audio
-        samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
+        samples = _mono_float(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio)
         sample_rate = int(model.sample_rate)
         duration = float(len(samples) / sample_rate) if sample_rate else 0.0
         native = []
@@ -263,7 +305,7 @@ def _synthesize_pocket(text: str, voice: str, speed: float) -> dict:
         timing = "native"
     else:
         audio = model.generate_audio(state, text)
-        samples = np.asarray(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio, dtype=np.float32)
+        samples = _mono_float(audio.detach().cpu().numpy() if hasattr(audio, "detach") else audio)
         sample_rate = int(model.sample_rate)
         duration = float(len(samples) / sample_rate) if sample_rate else 0.0
         words = align_words(split_words(text), [], duration)

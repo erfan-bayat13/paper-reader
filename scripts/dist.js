@@ -23,9 +23,12 @@ async function main() {
       filter: ['*.py', 'requirements.txt'],
     },
   ];
-  const model = path.join(ROOT, 'models', 'kokoro-v1.0.int8.onnx');
-  const voices = path.join(ROOT, 'models', 'voices-v1.0.bin');
-  if (fs.existsSync(model) && fs.existsSync(voices)) {
+  const modelsDir = path.join(ROOT, 'models');
+  const voices = path.join(modelsDir, 'voices-v1.0.bin');
+  const model = ['kokoro-v1.0.onnx', 'kokoro-v1.0.fp16.onnx', 'kokoro-v1.0.int8.onnx']
+    .map((name) => path.join(modelsDir, name))
+    .find((file) => fs.existsSync(file));
+  if (model && fs.existsSync(voices)) {
     extraResources.push({
       from: 'models',
       to: 'models',

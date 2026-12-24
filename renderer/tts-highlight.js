@@ -71,6 +71,10 @@
     chunkJobs: [],
     bodyWordLimit: 0,
     generateStartedAt: 0,
+    frontMatter: null,
+    resumeWaiters: [],
+    waitingForAudio: false,
+    chunkEnded: false,
   };
 
   function speechSkip() {
@@ -205,10 +209,19 @@
     }
   }
 
+  function outputLatency() {
+    var context = state.audioContext;
+    if (!context) return 0;
+    var latency = Number(context.outputLatency || 0) + Number(context.baseLatency || 0);
+    if (!Number.isFinite(latency) || latency < 0) return 0;
+    return Math.min(latency, 0.08);
+  }
+
   function currentTime() {
     if (!state.audioContext) return state.offset;
     if (!state.playing || state.paused) return state.offset;
-    return state.offset + (state.audioContext.currentTime - state.startedAt) * playbackRate();
+    var elapsed = (state.audioContext.currentTime - state.startedAt) * playbackRate();
+    return Math.max(0, state.offset + elapsed - outputLatency() * playbackRate());
   }
 
   function playbackRate() {
@@ -220,11 +233,14 @@
   function indexForTime(time) {
     var timings = state.timings;
     if (!timings.length) return -1;
-    if (time < timings[0].start) return 0;
+    if (time < timings[0].start) return timings[0].index;
+    var chosen = timings[0];
     for (var i = 0; i < timings.length; i++) {
-      if (time < timings[i].end || i === timings.length - 1) return i;
+      if (time + 0.01 < timings[i].start) break;
+      chosen = timings[i];
+      if (time < timings[i].end) return timings[i].index;
     }
-    return timings.length - 1;
+    return chosen.index;
   }
 
   function tick() {
@@ -235,9 +251,7 @@
       // before the next sentence is synthesized, so do not treat that gap as the end.
       return;
     }
-    var slot = indexForTime(time);
-    var wordIndex = state.timings[slot] ? state.timings[slot].index : slot;
-    highlightIndex(wordIndex);
+    highlightIndex(indexForTime(time));
     state.raf = global.requestAnimationFrame(tick);
   }
 
@@ -258,7 +272,10 @@
     state.synthesisToken += 1;
     state.playing = false;
     state.paused = false;
+    state.waitingForAudio = false;
+    state.chunkEnded = false;
     state.offset = 0;
+    notifyResumeWaiters();
     if (typeof state.onChunkEnded === 'function') {
       var finishChunk = state.onChunkEnded;
       state.onChunkEnded = null;
@@ -326,22 +343,35 @@
     );
   }
 
+  function ensureAudioContext(sampleRate) {
+    var AudioCtx = global.AudioContext || global.webkitAudioContext;
+    var desired = Number(sampleRate) || 24000;
+    if (!state.audioContext) {
+      try {
+        state.audioContext = new AudioCtx({ sampleRate: desired });
+      } catch (_error) {
+        state.audioContext = new AudioCtx();
+      }
+    }
+    if (state.audioContext.state === 'suspended' && !state.paused) {
+      state.audioContext.resume();
+    }
+    return state.audioContext;
+  }
+
   function decodeAudio(result) {
     var base64 = (result && (result.wavBase64 || result.audioBase64)) || '';
     var binary = global.atob(base64);
     var bytes = new Uint8Array(binary.length);
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    if (!state.audioContext) {
-      state.audioContext = new (global.AudioContext || global.webkitAudioContext)();
-    }
-    return state.audioContext.decodeAudioData(bytes.buffer.slice(0));
+    var context = ensureAudioContext(result && result.sampleRate);
+    return context.decodeAudioData(bytes.buffer.slice(0));
   }
 
   function playBuffer(buffer, offsetSeconds) {
     stopSource();
-    if (!state.audioContext) {
-      state.audioContext = new (global.AudioContext || global.webkitAudioContext)();
-    }
+    ensureAudioContext(buffer && buffer.sampleRate);
+    if (state.paused) return;
     var source = state.audioContext.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = playbackRate();
@@ -357,6 +387,7 @@
     state.paused = false;
     source.onended = function () {
       if (state.source === source && state.playing && !state.paused) {
+        state.chunkEnded = true;
         if (typeof state.onChunkEnded === 'function') {
           state.onChunkEnded();
         } else {
@@ -369,43 +400,179 @@
     state.raf = global.requestAnimationFrame(tick);
   }
 
-  function sentenceRanges(fromIndex) {
+  function refreshFrontMatter() {
+    var skip = speechSkip();
+    state.frontMatter = skip && typeof skip.frontMatterRange === 'function'
+      ? skip.frontMatterRange(state.words)
+      : null;
+  }
+
+  function spokenIndex(index, skipAuthors) {
+    var next = index || 0;
+    if (skipAuthors && state.frontMatter && next >= state.frontMatter.titleEnd && next < state.frontMatter.abstractIndex) {
+      return state.frontMatter.abstractIndex;
+    }
+    return next;
+  }
+
+  function endsSentence(index, limit) {
+    var skip = speechSkip();
+    var text = state.words[index] && state.words[index].text;
+    var next = index + 1 < limit && state.words[index + 1] ? state.words[index + 1].text : '';
+    if (skip && typeof skip.endsSpokenSentence === 'function') {
+      return skip.endsSpokenSentence(text, next);
+    }
+    return /[.!?]["')\]]?$/.test(text || '');
+  }
+
+  function sentenceRanges(fromIndex, options) {
     var ranges = [];
     var limit = readableWordCount();
-    var start = fromIndex || 0;
-    if (start >= limit) return ranges;
-    for (var i = start; i < limit; i++) {
-      var text = state.words[i].text || '';
-      if (/[.!?]["')\]]?$/.test(text) || i === limit - 1) {
-        ranges.push({ start: start, end: i + 1 });
-        start = i + 1;
+    var skipAuthors = !options || options.skipAuthors !== false;
+    var index = spokenIndex(fromIndex || 0, skipAuthors);
+    if (index >= limit) return ranges;
+    while (index < limit) {
+      var start = index;
+      while (index < limit) {
+        var atTitleEnd = skipAuthors && state.frontMatter && index + 1 === state.frontMatter.titleEnd;
+        if (endsSentence(index, limit) || index === limit - 1 || atTitleEnd) {
+          index += 1;
+          break;
+        }
+        index += 1;
       }
+      ranges.push({ start: start, end: index });
+      index = spokenIndex(index, skipAuthors);
     }
     return ranges;
   }
 
-  function rangeText(range) {
-    if (state.speechWords && state.speechWords.length) {
-      var fromCount = readableWordCount() || state.words.length;
-      var start = mapIndex(range.start, fromCount, state.speechWords.length);
-      var end = Math.max(start + 1, mapIndex(range.end, fromCount, state.speechWords.length));
-      return state.speechWords.slice(start, end).join(' ');
-    }
-    return state.words
-      .slice(range.start, range.end)
-      .map(function (word) {
-        return word.text;
-      })
-      .join(' ');
+  function normalizeSpokenToken(value) {
+    return String(value || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
   }
 
-  function mapIndex(index, fromCount, toCount) {
-    if (!fromCount || !toCount) return 0;
-    return Math.max(0, Math.min(toCount, Math.round((index / fromCount) * toCount)));
+  function tokensMatch(left, right) {
+    var a = normalizeSpokenToken(left);
+    var b = normalizeSpokenToken(right);
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var hyphenated = /[-‐‑–]/.test(String(left || '')) || /[-‐‑–]/.test(String(right || ''));
+    return hyphenated && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
+  }
+
+  function keepsSpokenWord(displayText, spokenText) {
+    var display = normalizeSpokenToken(displayText);
+    var spoken = normalizeSpokenToken(spokenText);
+    if (!display || !spoken || display === spoken) return false;
+    return spoken.indexOf(display) === 0 && /[-‐‑–]$/.test(String(displayText || ''));
+  }
+
+  function displayWordsForRange(range) {
+    return state.words.slice(range.start, range.end).map(function (word) {
+      return word.text;
+    });
+  }
+
+  function speechIndexForDisplay(displayIndex) {
+    if (!state.speechWords || !state.speechWords.length) return displayIndex;
+    if (state.speechToDisplay && state.speechToDisplay.length) {
+      for (var i = 0; i < state.speechToDisplay.length; i++) {
+        if (state.speechToDisplay[i] >= displayIndex) return i;
+      }
+      return state.speechWords.length;
+    }
+    return displayIndex;
+  }
+
+  function rangeText(range) {
+    if (state.speechWords && state.speechWords.length) {
+      var start = speechIndexForDisplay(range.start);
+      var end = Math.max(start + 1, speechIndexForDisplay(range.end));
+      return state.speechWords.slice(start, end).join(' ');
+    }
+    return displayWordsForRange(range).join(' ');
+  }
+
+  function alignSpeechToDisplay() {
+    state.speechToDisplay = null;
+    if (!state.speechWords || !state.speechWords.length || !state.words.length) return;
+    var map = [];
+    var displayIndex = 0;
+    var spokenLimit = readableWordCount();
+    state.speechWords.forEach(function (spoken) {
+      var needle = normalizeSpokenToken(spoken);
+      if (!needle) {
+        map.push(Math.max(0, displayIndex - 1));
+        return;
+      }
+      var found = -1;
+      for (var i = displayIndex; i < spokenLimit; i++) {
+        if (state.frontMatter && i >= state.frontMatter.titleEnd && i < state.frontMatter.abstractIndex) {
+          continue;
+        }
+        if (tokensMatch(state.words[i] && state.words[i].text, spoken)) {
+          found = i;
+          break;
+        }
+      }
+      if (found === -1) found = Math.min(spokenLimit - 1, displayIndex);
+      map.push(found);
+      if (!keepsSpokenWord(state.words[found] && state.words[found].text, spoken)) {
+        displayIndex = found + 1;
+      } else {
+        displayIndex = found;
+      }
+    });
+    state.speechToDisplay = map;
+  }
+
+  function alignTimingsToRange(range, sourceWords, bufferDuration, engineDuration) {
+    var display = displayWordsForRange(range);
+    var spoken = sourceWords || [];
+    var scale = engineDuration > 0 && bufferDuration > 0 ? bufferDuration / engineDuration : 1;
+    var timings = [];
+    var spokenIndex = 0;
+    display.forEach(function (word, offset) {
+      var needle = normalizeSpokenToken(word);
+      var found = -1;
+      if (!needle) {
+        found = Math.max(0, spokenIndex - 1);
+      } else {
+        for (var i = spokenIndex; i < spoken.length; i++) {
+          if (tokensMatch(word, spoken[i] && spoken[i].text)) {
+            found = i;
+            break;
+          }
+        }
+      }
+      var item = found >= 0 ? spoken[found] : spoken[Math.min(spokenIndex, Math.max(spoken.length - 1, 0))];
+      var start = item && item.start != null ? (Number(item.start) || 0) * scale : (offset / Math.max(display.length, 1)) * bufferDuration;
+      var end = item && item.end != null ? (Number(item.end) || 0) * scale : ((offset + 1) / Math.max(display.length, 1)) * bufferDuration;
+      timings.push({
+        text: word,
+        start: start,
+        end: Math.max(start, end),
+        index: range.start + offset,
+      });
+      if (found >= 0 && needle && !keepsSpokenWord(word, spoken[found] && spoken[found].text)) {
+        spokenIndex = found + 1;
+      } else if (found >= 0 && needle) {
+        spokenIndex = found;
+      }
+    });
+    if (timings.length) {
+      timings[0].start = Math.max(0, timings[0].start);
+      timings[timings.length - 1].end = Math.max(timings[timings.length - 1].end, bufferDuration);
+    }
+    return timings;
   }
 
   function loadSpeechSource() {
     state.speechWords = null;
+    state.speechToDisplay = null;
     var paper = global.PdfViewer && global.PdfViewer.currentPaper && global.PdfViewer.currentPaper();
     var source = global.ReaderChrome && global.ReaderChrome.ttsSource ? global.ReaderChrome.ttsSource() : 'pdf';
     var apiLib = global.paperReader && global.paperReader.library;
@@ -414,13 +581,16 @@
     }
     return apiLib.readTtsText(paper.id).then(function (text) {
       var skip = speechSkip();
-      var cleaned = skip && typeof skip.stripTrailingSpeechText === 'function'
-        ? skip.stripTrailingSpeechText(text)
-        : text;
+      var cleaned = skip && typeof skip.stripSpeechText === 'function'
+        ? skip.stripSpeechText(text)
+        : skip && typeof skip.stripTrailingSpeechText === 'function'
+          ? skip.stripTrailingSpeechText(text)
+          : text;
       var words = String(cleaned || '')
         .split(/\s+/)
         .filter(Boolean);
       state.speechWords = words.length ? words : null;
+      alignSpeechToDisplay();
       return state.speechWords ? 'arxiv' : 'pdf';
     });
   }
@@ -458,22 +628,22 @@
       });
       result.timing = 'estimated';
     }
-    var timings = sourceWords.map(function (word, i) {
-      return {
-        text: word.text,
-        start: Number(word.start) || 0,
-        end: Number(word.end) || 0,
-        index: range.start + i,
-      };
-    });
+    var engineDuration = Number(result.duration) || buffer.duration;
+    var timings = alignTimingsToRange(range, sourceWords, buffer.duration, engineDuration);
     return { buffer: buffer, timings: timings, result: result, range: range };
   }
 
-  function playChunk(chunk, speechSource) {
+  function playChunk(chunk, speechSource, offsetSeconds) {
+    if (state.paused) return;
     state.timings = chunk.timings;
     state.timingMode = chunk.result.timing || 'phoneme';
-    playBuffer(chunk.buffer, 0);
-    highlightIndex(chunk.range.start);
+    state.chunkEnded = false;
+    playBuffer(chunk.buffer, offsetSeconds || 0);
+    var startIndex = chunk.range.start;
+    if (offsetSeconds) {
+      startIndex = indexForTime(offsetSeconds);
+    }
+    highlightIndex(startIndex);
     var engineLabel =
       chunk.result.engine === 'kokoro'
         ? 'Kokoro'
@@ -513,6 +683,24 @@
     });
   }
 
+  function notifyResumeWaiters() {
+    var waiters = state.resumeWaiters || [];
+    state.resumeWaiters = [];
+    waiters.forEach(function (resolve) {
+      resolve();
+    });
+  }
+
+  function waitWhilePaused(playId, token) {
+    if (!state.paused) return Promise.resolve();
+    return new Promise(function (resolve) {
+      state.resumeWaiters.push(resolve);
+    }).then(function () {
+      if (token !== state.synthesisToken || playId !== state.playId) return;
+      return waitWhilePaused(playId, token);
+    });
+  }
+
   async function playFrom(chunkIndex, offsetSeconds) {
     var playId = state.playId;
     var token = state.synthesisToken;
@@ -520,12 +708,18 @@
     var speechSource = state.preparedSource || 'pdf';
     var nextChunk = null;
     for (var i = chunkIndex; i < ranges.length; i++) {
+      await waitWhilePaused(playId, token);
+      if (token !== state.synthesisToken || playId !== state.playId) return;
       var chunk = state.chunks[i];
       if (!chunk) {
+        state.waitingForAudio = true;
         if (!state.generating) setGeneratingUi(true);
         chunk = nextChunk ? await nextChunk : await ensureChunk(i);
+        state.waitingForAudio = false;
         if (!state.generating) setGeneratingUi(false);
       }
+      if (token !== state.synthesisToken || playId !== state.playId) return;
+      await waitWhilePaused(playId, token);
       if (token !== state.synthesisToken || playId !== state.playId) return;
       if (i + 1 < ranges.length && !state.chunks[i + 1]) {
         nextChunk = ensureChunk(i + 1);
@@ -533,10 +727,7 @@
         nextChunk = null;
       }
       state.chunkIndex = i;
-      playChunk(chunk, speechSource);
-      if (i === chunkIndex && offsetSeconds) {
-        playBuffer(chunk.buffer, offsetSeconds);
-      }
+      playChunk(chunk, speechSource, i === chunkIndex ? offsetSeconds : 0);
       await waitForChunkEnd();
       if (token !== state.synthesisToken || playId !== state.playId) return;
     }
@@ -551,6 +742,8 @@
     }
     var speechSource = await loadSpeechSource();
     state.bodyWordLimit = bodyLimit();
+    refreshFrontMatter();
+    alignSpeechToDisplay();
     var ranges = sentenceRanges(0);
     if (!ranges.length) {
       throw new Error('No words to read');
@@ -660,7 +853,9 @@
         var speechSource = await loadSpeechSource();
         state.preparedSource = speechSource;
         state.bodyWordLimit = bodyLimit();
-        state.ranges = sentenceRanges(startIndex);
+        refreshFrontMatter();
+        alignSpeechToDisplay();
+        state.ranges = sentenceRanges(startIndex, { skipAuthors: !fromIndex });
         state.chunks = state.ranges.map(function () {
           return null;
         });
@@ -679,7 +874,8 @@
   }
 
   function pauseReading() {
-    if (!state.playing || state.paused) return;
+    if (state.paused) return;
+    if (!state.playing && !state.waitingForAudio && !state.source) return;
     state.offset = currentTime();
     state.paused = true;
     state.playing = true;
@@ -693,7 +889,21 @@
   }
 
   function resumeReading() {
-    if (!state.paused || !state.buffer) return;
+    if (!state.paused) return;
+    state.paused = false;
+    notifyResumeWaiters();
+    if (state.waitingForAudio || state.chunkEnded || !state.buffer) {
+      updateButtons();
+      setStatus(state.generating ? 'Generating audio' : 'Reading');
+      return;
+    }
+    if (state.offset >= Math.max(0, state.buffer.duration - 0.02)) {
+      state.chunkEnded = true;
+      if (typeof state.onChunkEnded === 'function') state.onChunkEnded();
+      updateButtons();
+      setStatus('Reading');
+      return;
+    }
     playBuffer(state.buffer, state.offset);
     setStatus('Reading');
   }
@@ -729,6 +939,8 @@
       offset = Math.min(currentDuration, offset + ahead);
     }
     var playId = ++state.playId;
+    state.paused = false;
+    notifyResumeWaiters();
     if (typeof state.onChunkEnded === 'function') {
       var finishChunk = state.onChunkEnded;
       state.onChunkEnded = null;
@@ -751,11 +963,83 @@
     seekBy(Number(seconds) || 15);
   }
 
+  function chunkIndexForWord(wordIndex) {
+    for (var i = 0; i < state.ranges.length; i++) {
+      var range = state.ranges[i];
+      if (range && wordIndex >= range.start && wordIndex < range.end) return i;
+    }
+    return -1;
+  }
+
+  function offsetForWord(chunk, wordIndex) {
+    if (!chunk || !chunk.timings) return 0;
+    for (var i = 0; i < chunk.timings.length; i++) {
+      if (chunk.timings[i].index === wordIndex) return Math.max(0, chunk.timings[i].start || 0);
+    }
+    return 0;
+  }
+
+  function clearJumpSelection() {
+    if (global.PaperHighlights && typeof global.PaperHighlights.dismissSelection === 'function') {
+      global.PaperHighlights.dismissSelection();
+    } else {
+      var selection = global.getSelection && global.getSelection();
+      if (selection && selection.rangeCount) selection.removeAllRanges();
+    }
+    var toolbar = global.document.getElementById('passage-comment-toolbar');
+    if (toolbar) toolbar.hidden = true;
+  }
+
+  async function jumpToWord(index) {
+    var wordIndex = Math.max(0, Number(index) || 0);
+    bindWords();
+    if (wordIndex >= readableWordCount()) {
+      setStatus('That part of the paper is not read aloud.');
+      return;
+    }
+    var missing = missingLocalVoice();
+    if (missing) {
+      pointToInstall(missing);
+      return;
+    }
+    if (!state.ranges.length || !preparedAudioReady()) {
+      if (state.generating) return;
+      startReading(wordIndex);
+      return;
+    }
+    var chunkIndex = chunkIndexForWord(wordIndex);
+    if (chunkIndex < 0) {
+      if (state.generating) return;
+      startReading(wordIndex);
+      return;
+    }
+    stopPlayback(false);
+    state.paused = false;
+    state.playId += 1;
+    var playId = state.playId;
+    state.playFrom = playFrom;
+    highlightIndex(wordIndex);
+    try {
+      var chunk = state.chunks[chunkIndex] || (await ensureChunk(chunkIndex));
+      if (playId !== state.playId) return;
+      await playFrom(chunkIndex, offsetForWord(chunk, wordIndex));
+    } catch (error) {
+      if (playId !== state.playId) return;
+      setStatus(error && error.message ? error.message : 'Could not start from that word');
+    }
+  }
+
   function togglePlay() {
+    if (state.playing && !state.paused) {
+      pauseReading();
+      return;
+    }
+    if (state.paused) {
+      resumeReading();
+      return;
+    }
     if (state.generating && !preparedAudioReady()) return;
-    if (state.playing && !state.paused) pauseReading();
-    else if (state.paused) resumeReading();
-    else startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
+    startReading(state.activeIndex >= 0 ? state.activeIndex : 0);
   }
 
   function fillSelect(select, options, value) {
@@ -1185,15 +1469,30 @@
     var nodes = wordElements();
     state.nodes = nodes;
     state.words = nodes.map(function (node) {
-      return { text: (node.textContent || '').trim(), page: node.dataset.page || '' };
+      var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+      var host = node.closest ? node.closest('[data-page-number]') : null;
+      var base = host && host.getBoundingClientRect ? host.getBoundingClientRect().top : 0;
+      var top = rect && rect.height ? Math.round(rect.top - base) : Math.round(node.offsetTop || 0);
+      return {
+        text: (node.textContent || '').trim(),
+        page: node.dataset.page || '',
+        line: (node.dataset.page || '') + ':' + String(top),
+      };
     });
     state.bodyWordLimit = bodyLimit();
+    refreshFrontMatter();
     nodes.forEach(function (node, index) {
       if (node.dataset.ttsBound === '1') return;
       node.dataset.ttsBound = '1';
-      node.addEventListener('click', function (event) {
+      node.addEventListener('mousedown', function (event) {
+        if (event.detail > 1) event.preventDefault();
+      });
+      node.addEventListener('dblclick', function (event) {
         event.preventDefault();
-        startReading(index);
+        clearJumpSelection();
+        jumpToWord(index);
+        global.setTimeout(clearJumpSelection, 0);
+        global.setTimeout(clearJumpSelection, 50);
       });
     });
     state.boundCount = nodes.length;
@@ -1344,6 +1643,7 @@
   global.TtsHighlight = {
     mount: mount,
     start: startReading,
+    jump: jumpToWord,
     pause: pauseReading,
     skipBack: skipBack,
     skipForward: skipForward,
