@@ -1,19 +1,40 @@
 # Paper Reader
 
-**Listen to a research paper while you read the original PDF.** Keep the figures, equations and footnotes in view. Double-click a word to start reading there, or hover over a citation to see the reference without losing your place.
+**Listen to a paper and keep your eyes on the figures.**
 
-Paper Reader is free and open source. Local voices run on your computer after a one-time download. You can read and listen without an account or API key.
+Open a PDF or paste an arXiv link. A local voice reads while the words light up on the original page. When the author says “as shown in Figure 3,” zoom in. When you want to hear the argument again, double-click the sentence.
 
-![Paper Reader showing the included sample PDF, floating player, voice controls and notes](docs/screenshots/native-reader.png)
+[Get started](#get-started) · [Local voice benchmarks](#how-fast-is-it) · [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/erfan-bayat13/paper-reader/issues)
 
-## Try the native Rust preview
+![Paper Reader with the original PDF on the left, a floating player and voice controls above private notes](docs/screenshots/native-reader.png)
 
-Build from source with Git and a current stable [Rust toolchain](https://rustup.rs/). The first build downloads dependencies and may take a few minutes.
+### Try it on your next paper
+
+- **Take a detour.** Scroll to a plot while narration continues. Turn on **Follow audio** to return to the spoken passage.
+- **Check a citation in place.** Hover over an underlined reference to see what the authors cited. Search the bibliography in **Details**.
+- **Keep a question beside the page.** Highlight a claim, jot down a note under **Listen**, or use **Ask** with a local or hosted model.
+
+## How fast is it?
+
+On an **M2 MacBook Air with 8 GB of memory**, Phonon generated about 3.8 seconds of narration for every second it spent working. That gives the reader time to prepare upcoming sentences while you listen.
+
+| Local voice | First clip | Later sentence | Audio generated per second |
+| --- | ---: | ---: | ---: |
+| Phonon · default | 1.81 s | 1.03 s | **3.81 s** |
+| Kokoro · Heart | 2.99 s | 2.72 s | **1.79 s** |
+
+These are medians from three runs with downloaded models and fresh audio. The first clip includes model loading and a five-word title. Later sentences are longer. Pocket TTS is available to benchmark, but we couldn’t verify a timing for this release.
+
+Processing the seven-page sample PDF through the first rendered page took **4.54 ms** at the median, excluding app launch. [See the measurements and run them on your computer](docs/benchmarks.md).
+
+## Get started
+
+**v0.2.0 is a source release.** You need Git and a current stable [Rust toolchain](https://rustup.rs/). With Phonon you can read and listen without Node.js, Python, an account or an API key. The first build downloads dependencies and may take a few minutes.
 
 ```sh
 git clone https://github.com/erfan-bayat13/paper-reader.git
 cd paper-reader
-cargo run --release --manifest-path native/Cargo.toml --features desktop --bin paper-reader
+cargo run --locked --release --manifest-path native/Cargo.toml --features desktop --bin paper-reader
 ```
 
 Already have Node installed? `npm run start:rust` launches the same window.
@@ -24,7 +45,7 @@ Already have Node installed? `npm run start:rust` launches the same window.
 
 For **Kokoro** or **Pocket TTS**, use Python 3.12. If your default Python is newer, run `python3.12 -m venv .venv` in the repository root before starting the reader. Choose the voice engine in **Listen** to install its dependencies.
 
-## Read without losing your place
+## Reading controls
 
 | To… | In the Rust window |
 | --- | --- |
