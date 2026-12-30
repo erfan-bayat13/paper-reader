@@ -1,23 +1,67 @@
 # Paper Reader
 
-Desktop reader for academic PDFs. The PDF stays on screen. Read-aloud lives in the right sidebar.
+**Listen to a research paper while you read the original PDF.** Keep the figures, equations and footnotes in view. Double-click a word to start reading there, or hover over a citation to see the reference without losing your place.
 
-![Paper Reader with the sample paper open](docs/screenshots/reader.png)
+Paper Reader is free and open source. Local voices run on your computer after a one-time download. You can read and listen without an account or API key.
 
-Open a paper, keep the page large, and listen from the sidebar. Local Kokoro speech works after setup. Cloud speech and paper chat are optional. API keys stay in Settings.
+![Paper Reader showing the included sample PDF, floating player, voice controls and notes](docs/screenshots/native-reader.png)
 
-## Install and run
+## Try the native Rust preview
 
-You need:
+Build from source with Git and a current stable [Rust toolchain](https://rustup.rs/). The first build downloads dependencies and may take a few minutes.
 
-- Git
-- Node.js 22.12 or newer
-- Python 3.12, because speech setup cannot install `kokoro-onnx` on Python 3.14
-- A current Rust toolchain from [rustup](https://rustup.rs)
-
-```bash
+```sh
 git clone https://github.com/erfan-bayat13/paper-reader.git
 cd paper-reader
+cargo run --release --manifest-path native/Cargo.toml --features desktop --bin paper-reader
+```
+
+Already have Node installed? `npm run start:rust` launches the same window.
+
+1. Try the included sample, or open **Library** to import a PDF or an arXiv paper.
+2. In **Listen**, select **Local → Phonon** and click **Download Phonon** if prompted. Phonon runs in Rust and needs no Python setup.
+3. Click **Generate audio**. Use the floating player to pause, resume or skip 15 seconds in either direction.
+
+For **Kokoro** or **Pocket TTS**, use Python 3.12. If your default Python is newer, run `python3.12 -m venv .venv` in the repository root before starting the reader. Choose the voice engine in **Listen** to install its dependencies.
+
+## Read without losing your place
+
+| To… | In the Rust window |
+| --- | --- |
+| Zoom into a figure | Pinch over the PDF or use **−** and **+**. Use **Fit width** to reset. Keyboard shortcuts are **Cmd/Ctrl** with **−**, **+** or **0**. |
+| Follow the narration | Turn on **Follow audio** to keep the current word visible. Double-click a word to jump there. |
+| Check a citation | Hover over an underlined citation. Open **Details** to search the bibliography, copy a reference or follow a link. |
+| Keep a note | Write under **Listen → Notes** or drag over text to highlight it. |
+| Ask a question | Configure a local or hosted chat provider in **Settings**, then open **Ask** next to the page. |
+
+### How reading works
+
+The page stays in its original layout. For arXiv imports, the reader can use matching HTML text for narration. You can also choose **PDF text**. The speech planner joins words split across lines, pauses after headings and reads common inline expressions such as `x ∈ ℝ`.
+
+Word tracking is approximate. Scans need a text layer, and complex equations or unusual column layouts can still confuse extraction. Citation previews match numbered and author–year citations to the paper’s bibliography. Some references may be missed or grouped incorrectly.
+
+### Local data and network access
+
+- The native library and audio cache live under `.paper-reader-rust-data/` by default. Set `PAPER_READER_USER_DATA` to choose another folder. Keep this directory private.
+- Model downloads and arXiv imports require a connection. Citation previews use the PDF itself. Following a link opens the source or a Google Scholar search in your browser.
+- Hosted speech and chat are optional. When used, they send narration text or questions and paper excerpts to the selected provider. Saved provider credentials use the system keychain with a local key file fallback.
+
+## Development
+
+Run the native tests from the repository root.
+
+```sh
+cargo test --manifest-path native/Cargo.toml --features desktop
+```
+
+When reporting a reading issue, include your OS, voice engine, page number and a public paper link if available. A short example of what you heard and what you expected helps reproduce extraction errors.
+
+<details>
+<summary>Run or package the original Electron app</summary>
+
+The Electron app has its own library and settings. It requires Node.js 22.12+, Python 3.12 and Rust.
+
+```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130
 npm install
@@ -25,60 +69,8 @@ npm run tts:setup
 npm start
 ```
 
-The first `npm start` compiles the Rust core and the speech planner. That compile can take a few minutes. Later starts reuse the build unless those sources change.
+Run `npm run dist` on the target platform to package Electron as a Linux AppImage, macOS disk image or Windows installer. macOS builds are unsigned. The native Rust preview uses the Cargo command above.
 
-The Electron window is still the current desktop app. A separate Rust window is also available:
+</details>
 
-```bash
-npm run start:rust
-```
-
-That command builds `paper-reader` and opens a native window. It draws the PDF with a Rust rasterizer and keeps the same sample paper, author skip, heading pauses, pause, saved audio, double-click jump, search, notes, highlights, citation details, zoom and page controls, Ask the paper, cloud speech providers, highlight comments, and explain. `npm start` still opens the Electron app. The Rust window stores Settings keys with the operating system keychain, and with a local key file when that keychain is unavailable.
-
-`npm run tts:setup` creates a local Python 3.12 environment and downloads the Kokoro voice model. The speech sidebar can do the same setup, and it can install Kokoro, Phonon, or Pocket TTS when that local voice is missing.
-
-### Keys
-
-Put API keys in Settings. The reader never asks for a key.
-
-![Settings with chat and speech API key fields](docs/screenshots/settings.png)
-
-Speech keys and chat keys stay on this computer. Settings hides them while you type, never shows a saved key in full, and stores them encrypted with the operating system keychain through Electron `safeStorage`. Gradium keys use the same Settings field and encryption as the other speech keys.
-
-## Reading
-
-- Drop a PDF on the left rail, or open one from the library.
-- Paste an arXiv link or id to open the PDF. arXiv HTML is used only as cleaner read-aloud text and is never shown.
-- Choose PDF text or arXiv text for speech.
-- **Generate audio** prepares speech for the open paper. Playback starts after the first sentence.
-- Read-aloud speaks the title, then the abstract. Author names, affiliations, emails, and other front matter are not read. Appendix sections, references, bibliography, and acknowledgements are not read aloud.
-- Section headings are spoken separately from the following sentence, with a short pause before and after. Kokoro, Phonon, ElevenLabs, Gradium, OpenAI, and a custom endpoint that accepts speed also read the heading at a slower pace. Pocket TTS keeps the heading pause and the normal pace.
-- Play or pause with the round control at the bottom of the page. Pause holds until resume, and resume continues from the same place. Skip back or forward 15 seconds from the same bar. Double-click a word to jump read-aloud to that word.
-- Generated audio is saved on this computer with the speech settings used to make it. Opening the same paper again with those same settings plays the saved audio. Playback speed can change without generating the paper again.
-- The place where read-aloud stopped is saved for each paper. Closing the app and coming back later continues from that place.
-- The right sidebar holds compact read-aloud settings: speaker or voice, pace when the engine can change speaking rate, and playback speed.
-- Kokoro highlights each word from phoneme timings. ElevenLabs and Gradium can do the same when their timestamp responses are available. OpenAI speech and a custom speech URL usually cannot return word timings, so those highlights are estimated.
-- If Kokoro, Phonon, or Pocket TTS is not installed, the sidebar shows **Install** for that voice.
-- Ask the paper in the conversation thread. Chat can use OpenAI, Anthropic, a local model, or a custom endpoint. Keys and endpoints live in Settings.
-
-## Desktop build
-
-```bash
-npm run dist
-```
-
-That command builds the Rust core and the speech planner, then packages the current computer: an AppImage on Linux, a disk image on Mac, or an installer on Windows.
-
-```bash
-npm run dist:linux
-npm run dist:mac
-npm run dist:win
-```
-
-A Mac build has to run on a Mac, and a Windows build is meant to run on Windows. The Mac disk image is unsigned, so macOS may warn before it opens. An earlier Mac disk image of this app was about 455 MB. The packaged Mac app includes the Kokoro models, the ONNX Runtime library, and the espeak-ng library and data, so Kokoro read-aloud from that download does not need Python. A source checkout still uses `npm run tts:setup` for those libraries. Pocket TTS still runs in the local Python environment.
-
-The disk image is not stored in this repository. After a Mac build, it can be attached to a GitHub Release. See [CHANGELOG.md](CHANGELOG.md) for version 0.1.0.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE)

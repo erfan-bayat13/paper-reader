@@ -3,6 +3,7 @@ mod audio;
 mod keys;
 mod paths;
 mod pdf;
+mod references;
 mod speech;
 mod tools;
 mod wav;

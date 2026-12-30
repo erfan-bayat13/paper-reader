@@ -287,6 +287,32 @@ pub fn save_chunk(user_data: &Path, payload: &Value) -> Value {
     })
 }
 
+// The native reader can play the requested passage immediately, without
+// serializing the entire recording into the Electron JSON transport.
+#[cfg(feature = "desktop")]
+pub(crate) struct CachedAudio {
+    dir: PathBuf,
+    pub ranges: Value,
+}
+
+#[cfg(feature = "desktop")]
+impl CachedAudio {
+    pub fn open(user_data: &Path, paper_id: &str, settings: &Value) -> Option<Self> {
+        let dir = audio_dir(user_data, paper_id, &settings_key(settings))?;
+        let mut manifest = read_json(&dir.join(MANIFEST_NAME))?;
+        Some(Self { dir, ranges: manifest.get_mut("ranges")?.take() })
+    }
+
+    pub fn chunk(&self, index: usize) -> Option<(Value, Vec<u8>)> {
+        let meta = read_json(&chunk_meta_path(&self.dir, index))?;
+        let path = wav_path(&self.dir, index);
+        if !(1..=MAX_WAV_BYTES as u64).contains(&fs::metadata(&path).ok()?.len()) {
+            return None;
+        }
+        Some((meta, fs::read(path).ok()?))
+    }
+}
+
 pub fn load_audio(user_data: &Path, paper_id: &str, settings: &Value) -> Value {
     let status = saved_audio_status(user_data, paper_id, settings);
     if status.get("found").and_then(|v| v.as_bool()) != Some(true) {

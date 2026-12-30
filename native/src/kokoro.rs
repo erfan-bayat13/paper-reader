@@ -4,7 +4,6 @@ use libloading::Library;
 use ndarray::{Array1, Array2};
 use ort::session::Session;
 use ort::value::Tensor;
-use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -559,9 +558,25 @@ fn atoms(phonemes: &str, max_length: usize) -> Vec<String> {
     if phonemes.chars().count() <= max_length {
         return vec![phonemes.to_string()];
     }
-    for pattern in [r"(?<=[.!?…])\s+", r"(?<=[,;:])\s+", r"\s+"] {
-        let regex = Regex::new(pattern).unwrap();
-        let pieces: Vec<&str> = regex.split(phonemes).map(str::trim).filter(|piece| !piece.is_empty()).collect();
+    // Split after punctuation followed by whitespace, retaining the pause mark.
+    for marks in [".!?…", ",;:", ""] {
+        let mut pieces = Vec::new();
+        let mut start = 0;
+        for (index, ch) in phonemes.char_indices() {
+            if ch.is_whitespace() && index > start
+                && (marks.is_empty() || phonemes[..index].ends_with(|c| marks.contains(c)))
+            {
+                let piece = phonemes[start..index].trim();
+                if !piece.is_empty() {
+                    pieces.push(piece);
+                }
+                start = index + ch.len_utf8();
+            }
+        }
+        let tail = phonemes[start..].trim();
+        if !tail.is_empty() {
+            pieces.push(tail);
+        }
         if pieces.len() > 1 {
             return pieces.into_iter().flat_map(|piece| atoms(piece, max_length)).collect();
         }
@@ -950,4 +965,20 @@ pub(crate) fn wav_base64(samples: &[f32], sample_rate: u32) -> String {
     wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
     wav.extend(pcm);
     base64::Engine::encode(&base64::engine::general_purpose::STANDARD, wav)
+}
+
+#[cfg(test)]
+mod batching_tests {
+    use super::*;
+
+    #[test]
+    fn long_phonemes_preserve_words_and_punctuation() {
+        let input = "hɛləʊ… æ, b: c! ".repeat(80);
+        let chunks = split_phonemes(&input, MAX_PHONEME_LENGTH);
+        assert!(chunks.len() > 1);
+        assert!(chunks.iter().all(|s| s.chars().count() <= MAX_PHONEME_LENGTH));
+        assert_eq!(chunks.join(" "), input.trim());
+        assert_eq!(atoms("a.   b, c", 4), ["a.", "b, c"]);
+        assert_eq!(atoms("æææææ", 2), ["ææ", "ææ", "æ"]);
+    }
 }

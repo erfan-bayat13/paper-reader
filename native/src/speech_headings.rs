@@ -123,7 +123,7 @@ fn looks_like_author_line(words: &[SpeechWord]) -> bool {
 
 fn numbered_heading(text: &str) -> bool {
     static NUMBERED: OnceLock<Regex> = OnceLock::new();
-    cached_regex(&NUMBERED, r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\s+[A-Za-z]").is_match(text.trim())
+    cached_regex(&NUMBERED, r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?\s+[A-Za-z]").is_match(text.trim())
 }
 
 fn named_heading(text: &str) -> bool {
