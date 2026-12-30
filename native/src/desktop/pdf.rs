@@ -342,3 +342,29 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "manual PDF timing, run in release mode"]
+fn bench_sample_pdf() {
+    use std::time::Instant;
+
+    let mut times = Vec::new();
+    for _ in 0..11 {
+        let start = Instant::now();
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../renderer/samples/sample-paper.pdf"
+        ))
+        .unwrap();
+        let pdf = open_pdf(bytes, 2.0).unwrap();
+        let refs = super::references::ReferenceList::from_words(&pdf.words);
+        let image = pdf.rasterize(0, 1.0);
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(refs.entries.len(), 2);
+        println!("{} pages, {}x{}, {ms:.2} ms", pdf.pages.len(), image.width(), image.height());
+        times.push(ms);
+    }
+    times.sort_by(f64::total_cmp);
+    println!("Median sample PDF time: {:.2} ms", times[times.len() / 2]);
+}

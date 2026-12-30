@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-30
+
+The first native Rust release. Build from source and choose Phonon for a local voice with no Python setup. The original Electron app remains available with its own library and settings.
+
+- Read the original PDF with pinch zoom, word tracking and a floating player. Double-click a word to start there.
+- Preview citations on hover, search the bibliography and keep notes next to the voice controls.
+- Download missing voices from Listen. Kokoro continues past section headings, and the reader handles wrapped words and common inline math more reliably.
+- Compare local speech engines and sample PDF processing with the [reproducible benchmarks](docs/benchmarks.md).
+
 ## 0.1.0 — 2026-12-24
 
 First public release of Paper Reader.
