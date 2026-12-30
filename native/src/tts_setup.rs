@@ -88,7 +88,7 @@ pub async fn inspect_local_speech(runtime: &RuntimePaths) -> Value {
     let kokoro_ready = crate::kokoro::kokoro_runtime_ready(&runtime.app_root, &paths.models_dir)
         || crate::kokoro::kokoro_runtime_ready(&runtime.resources, &paths.models_dir)
         || crate::kokoro::kokoro_runtime_ready(&runtime.user_data, &paths.models_dir);
-    let phonon_ready = file_ready(&paths.phonon_marker);
+    let phonon_ready = crate::phonon::phonon_cached(&paths.models_dir);
     let pocket_ready = pocket_package && file_ready(&paths.pocket_marker);
     json!({
         "ok": true,

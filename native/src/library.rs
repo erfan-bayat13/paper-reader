@@ -169,6 +169,12 @@ impl Library {
         if paper.get("hasArxivText").and_then(|v| v.as_bool()) != Some(true) {
             return String::new();
         }
+        // Old plain-text caches stripped inline equations. Recover them offline.
+        if let Ok(html) = fs::read_to_string(self.html_path(id)) {
+            if html.contains("<math") {
+                return strip_trailing_speech_text(&extract_arxiv_text(&html));
+            }
+        }
         let path = self.text_path(paper["id"].as_str().unwrap_or(""));
         if !path.is_file() {
             return String::new();

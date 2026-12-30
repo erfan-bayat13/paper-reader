@@ -6,7 +6,7 @@ fn clip_paper(text: &str) -> String {
     if source.len() <= 24000 {
         source
     } else {
-        format!("{}…", &source[..24000])
+        format!("{}…", &source[..source.floor_char_boundary(24000)])
     }
 }
 
@@ -184,4 +184,13 @@ async fn ask_ollama(url: &str, model: &str, messages: &[Value]) -> Result<String
         .map(|text| text.to_string())
         .filter(|text| !text.is_empty())
         .ok_or_else(|| "The local model returned an empty reply.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clipping_math_at_the_context_boundary_is_utf8_safe() {
+        let prefix = "a".repeat(23_999);
+        assert_eq!(super::clip_paper(&format!("{prefix}∈ℝ")), format!("{prefix}…"));
+    }
 }

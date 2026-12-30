@@ -609,7 +609,10 @@ pub fn title_end_index(words: &[SpeechWord], stop_index: usize) -> usize {
     let mut saw_title = false;
     while index < stop {
         let (line, next) = line_words(words, index, stop);
-        let continued = saw_title && previous.as_ref().map(|prev| ends_open_title(prev)).unwrap_or(false);
+        let same_large_title = matches!((words[0].font_size, words[index].font_size),
+            (Some(first), Some(current)) if first > 0.0 && current >= first * 0.95
+                && words[index..stop].iter().any(|w| w.font_size.is_some_and(|size| size < first * 0.8)));
+        let continued = saw_title && (same_large_title || previous.as_ref().is_some_and(|prev| ends_open_title(prev)));
         if saw_title && !continued && line_looks_like_front_matter(&line) {
             break;
         }
@@ -619,7 +622,11 @@ pub fn title_end_index(words: &[SpeechWord], stop_index: usize) -> usize {
                 break;
             }
         }
-        let cut = front_matter_cut(&line, continued || !saw_title);
+        let cut = if same_large_title && line.iter().all(|w| w.font_size == words[0].font_size) {
+            line.len()
+        } else {
+            front_matter_cut(&line, continued || !saw_title)
+        };
         if cut < line.len() {
             return index + cut;
         }

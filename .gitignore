@@ -14,3 +14,6 @@ kokoro-runtime/
 native/target/
 native/speech-wasm/target/
 renderer/*.d.ts
+
+.idea/
+.paper-reader-rust-data/

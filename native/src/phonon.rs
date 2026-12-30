@@ -22,9 +22,7 @@ fn engine_slot() -> &'static Mutex<Option<PhononEngine>> {
 }
 
 pub fn phonon_cached(models_dir: &Path) -> bool {
-    models_dir.join("phonon/.ready").is_file()
-        || local_checkpoint(models_dir).is_some()
-        || hf_snapshot_present()
+    local_checkpoint(models_dir).is_some()
 }
 
 pub fn prepare_phonon(models_dir: &Path, hf_home: &Path) -> Result<(), String> {
@@ -126,23 +124,21 @@ fn load_synth(models_dir: &Path, heading: bool) -> Result<Synth, String> {
 }
 
 fn local_checkpoint(models_dir: &Path) -> Option<PathBuf> {
-    let dir = models_dir.join("phonon");
-    if dir.join("model.safetensors").is_file() || dir.join("config.json").is_file() {
-        Some(dir)
-    } else {
-        None
+    // A leftover .ready marker is not evidence that the weights still exist.
+    let complete = |dir: &Path| {
+        dir.join("config.json").is_file()
+            && dir.join("tokenizer.json").is_file()
+            && (dir.join("model.safetensors").is_file() || dir.join("model.q8.gguf").is_file())
+    };
+    let local = models_dir.join("phonon");
+    if complete(&local) {
+        return Some(local);
     }
-}
-
-fn hf_snapshot_present() -> bool {
-    let home = std::env::var("HF_HOME")
-        .map(PathBuf::from)
-        .or_else(|_| std::env::var("HOME").map(|home| PathBuf::from(home).join(".cache/huggingface")))
-        .unwrap_or_else(|_| PathBuf::from(".cache/huggingface"));
-    let hub = std::env::var("HUGGINGFACE_HUB_CACHE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home.join("hub"));
-    hub.join("models--gradium--phonon-31m-en").is_dir()
+    let (repo, revision) = ptts::checkpoint::DEFAULT_MODEL.strip_prefix("hf://")?.split_once('@')?;
+    let snapshot = models_dir.join("hf/hub")
+        .join(format!("models--{}", repo.replace('/', "--")))
+        .join("snapshots").join(revision);
+    complete(&snapshot).then_some(snapshot)
 }
 
 fn configure_cache(hf_home: &Path) {
