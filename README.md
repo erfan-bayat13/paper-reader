@@ -1,14 +1,14 @@
 # Paper Reader
 
-**Listen to a paper and keep your eyes on the figures.**
+**Listen to a paper while you study its figures.**
 
-Open a PDF or paste an arXiv link. A local voice reads while the words light up on the original page. When the author says “as shown in Figure 3,” zoom in. When you want to hear the argument again, double-click the sentence.
+Open a PDF or paste an arXiv link. Paper Reader narrates the text locally and highlights each word on the page. Zoom in on a plot without losing your place, then double-click a sentence to hear it again.
 
-[Get started](#get-started) · [Local voice benchmarks](#how-fast-is-it) · [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/erfan-bayat13/paper-reader/issues)
+[Run the Rust app](#get-started) · [Source release](https://github.com/erfan-bayat13/paper-reader/releases/tag/v0.2.0-rust) · [Voice benchmarks](#how-fast-is-it) · [Privacy](#local-data-and-network-access)
 
 ![Paper Reader with the original PDF on the left, a floating player and voice controls above private notes](docs/screenshots/native-reader.png)
 
-### Try it on your next paper
+## Try it on your next paper
 
 - **Take a detour.** Scroll to a plot while narration continues. Turn on **Follow audio** to return to the spoken passage.
 - **Check a citation in place.** Hover over an underlined reference to see what the authors cited. Search the bibliography in **Details**.
@@ -94,4 +94,4 @@ Run `npm run dist` on the target platform to package Electron as a Linux AppImag
 
 </details>
 
-[Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Report an issue](https://github.com/erfan-bayat13/paper-reader/issues) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
